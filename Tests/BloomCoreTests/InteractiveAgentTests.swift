@@ -114,7 +114,7 @@ struct InteractiveAgentTests {
         """
         try Data(script.utf8).write(to: fakeCLI)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeCLI.path)
-        let command = try #require(AgentKind.claudeCode.prepareInteractiveCommand(
+        let command = try #require(try AgentKind.claudeCode.prepareInteractiveCommand(
             directory: root.path, prompt: "", sessionID: .new(), model: "sonnet", effort: "",
             base: root, advisor: advisor
         ))
