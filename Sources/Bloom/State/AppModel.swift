@@ -525,6 +525,9 @@ final class AppModel {
     private var sessionObservationTask: Task<Void, Never>?
     private var quotaObservationTask: Task<Void, Never>?
     private var workspaceMessageObservationTask: Task<Void, Never>?
+    @ObservationIgnored var changedLimitResumes: Set<SessionID> = []
+    @ObservationIgnored var limitResumeWriteTask: Task<Void, Never>?
+    @ObservationIgnored private var limitResumeRestoreTask: Task<Void, Never>?
 
     /// Moves on every write to `workspace_messages`, so a `workspace_say` bubble in the chat that
     /// sent it re-reads whether the message is still queued. A counter rather than the rows, because
@@ -679,6 +682,8 @@ final class AppModel {
         startObservingWorkspaceMessages()
         startObservingQuotas()
         startPollingQuotas()
+        // After the poll has started, because a restored wait goes on a usage reading.
+        limitResumeRestoreTask = Task { await restoreLimitResumes() }
         // Looks for a Mailpit and keeps the app-wide Mail destination fed.
         Mailbox.shared.start()
         // After the bridge is bound, because it is the bridge that says what the entry should
@@ -768,6 +773,8 @@ final class AppModel {
     /// a login shell keeps running, all reparented to launchd. Worse, the next launch marks those
     /// sessions idle and happily resumes them, which puts two `claude` processes on one session.
     func shutdownEverything() async {
+        limitResumeRestoreTask?.cancel()
+        limitResumeRestoreTask = nil
         refreshTask?.cancel()
         refreshTask = nil
         worktreeWatcher.stop()
@@ -809,6 +816,7 @@ final class AppModel {
         for model in models { await model.shutdown() }
         await storedAsk?.shutdown()
         await terminals
+        await limitResumeWriteTask?.value
     }
 
     func reload() async {

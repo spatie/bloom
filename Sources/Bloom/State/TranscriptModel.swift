@@ -267,6 +267,8 @@ final class TranscriptModel {
     /// A turn that hit the account's allowance, waiting to be continued once it is back. See
     /// `LimitResume`.
     let limitResumeWatch = LimitResumeWatch()
+    /// Whether the turn running now was sent by the resume itself. See `LimitResume.armsByItself`.
+    @ObservationIgnored private var isLimitResumeTurn = false
 
     var draft = ""
 
@@ -777,7 +779,7 @@ final class TranscriptModel {
         guard !isWorkspaceArchiving else { return false }
         // Anything said to the chat supersedes a continuation waiting on the allowance, including
         // the continuation itself, which disarms before it gets here.
-        limitResumeWatch.cancel()
+        await callOffLimitResume()
         if usesInteractiveTerminal {
             app.alert = BloomAlert(
                 title: "This agent runs in a terminal",
@@ -853,15 +855,43 @@ final class TranscriptModel {
             && LimitResume.isLimitHit(result)
     }
 
+    /// A turn that ended on the allowance continues by itself once it is back, as Claude Code's
+    /// own apps do. Cancel under the turn, or anything typed, calls it off.
+    private func continueAfterLimitIfHit(_ result: AgentResult) {
+        let wasResumeTurn = isLimitResumeTurn
+        isLimitResumeTurn = false
+        guard !isRunning, offersLimitResume(after: result),
+              LimitResume.armsByItself(after: result, wasResumeTurn: wasResumeTurn) else { return }
+        continueAfterLimitResets(hitAt: Date())
+    }
+
     /// Waits for the allowance to come back and then sends `LimitResume.prompt`. See `LimitResume`
-    /// for when that is.
-    func continueAfterLimitResets(hitAt: Date) {
+    /// for when that is. Saved, so a relaunch waits again: see `AppModel.restoreLimitResumes`.
+    func continueAfterLimitResets(hitAt: Date, notBefore: Date? = nil) {
+        app.changedLimitResumes.insert(session.id)
+        let resume = LimitResume(provider: session.agentKind, hitAt: hitAt, notBefore: notBefore)
         limitResumeWatch.arm(
-            LimitResume(provider: session.agentKind, hitAt: hitAt),
+            resume,
             quotas: { [unowned app] in app.quotas },
             refresh: { [unowned app] in await app.refreshQuotas(after: QuotaPollSchedule.onDemandFloor) },
-            send: { [weak self] in await self?.submit(LimitResume.prompt) }
+            remember: { [weak self] learned in
+                guard let self, session.workspaceID != nil else { return }
+                let saved = SavedLimitResume(hitAt: learned.hitAt, notBefore: learned.notBefore)
+                await app.saveLimitResume(saved, for: session.id).value
+            },
+            send: { [weak self] in
+                guard let self else { return }
+                isLimitResumeTurn = true
+                if await !submit(LimitResume.prompt) { isLimitResumeTurn = false }
+            }
         )
+    }
+
+    /// Cancel under the turn, and anything said to the chat. Closing also deletes the wait;
+    /// `shutdown` is the quit path and keeps it for the next launch.
+    func callOffLimitResume() async {
+        limitResumeWatch.cancel()
+        await app.saveLimitResume(nil, for: session.id).value
     }
 
     /// Why the queue in front of this chat is not moving, which is both the drain's condition and
@@ -1257,6 +1287,9 @@ final class TranscriptModel {
         }
         // The queue is moving, whether or not that begins a turn.
         wasStoppedByHand = false
+        // A message from another workspace or a finished setup reaches here without `submit`,
+        // and it supersedes a continuation waiting on the allowance just as typing does.
+        await callOffLimitResume()
 
         // **Everything below is about a turn beginning, so it is asked whether one is.** On a
         // backend that takes a message mid turn this is reached with a turn already running, and
@@ -1472,6 +1505,7 @@ final class TranscriptModel {
     /// the same method. So a Codex chat's server was never signalled by anything, which is the
     /// orphaned-children bug this app already fixed once on the Claude Code side.
     func terminateNow() {
+        limitResumeWatch.cancel()
         // `cancelTurn` rather than `stop`, and this is the reason the two are separate: Stop's
         // other half empties the queue into a composer that is going away with this chat.
         cancelTurn()
@@ -1485,6 +1519,7 @@ final class TranscriptModel {
     /// its own, and a pump left iterating one holds its runner alive for the rest of the launch.
     func teardown() {
         limitResumeWatch.cancel()
+        app.saveLimitResume(nil, for: session.id)
         idleEvictionTask?.cancel()
         idleEvictionTask = nil
         terminateNow()
@@ -1499,6 +1534,8 @@ final class TranscriptModel {
     /// return happily on a Codex chat whose server was still very much alive: the interrupt landed,
     /// the turn closed, and nothing had ever been signalled.
     func shutdown() async {
+        limitResumeWatch.cancel()
+        await app.limitResumeWriteTask?.value
         idleEvictionTask?.cancel()
         idleEvictionTask = nil
         guard let runner else { return }
@@ -1808,6 +1845,7 @@ final class TranscriptModel {
             wasStoppedByHand = false
             await sendSteered(steered)
         } else if !wasStoppedByHand { await drain() }
+        continueAfterLimitIfHit(result)
         if !isRunning {
             await reportToOrchestrator(CrewMessage.stopped(name: session.title, lastMessage: result.summary))
             await app.noteWorkspaceTurnEnded(
@@ -2026,6 +2064,7 @@ final class TranscriptModel {
             } else if !isReconcilingPresentation, !wasStoppedByHand {
                 await drain()
             }
+            if !isReconcilingPresentation { continueAfterLimitIfHit(result) }
             // After the drain, and only if nothing moved: a crew member whose orchestrator said
             // something while it was busy has just started the next turn, and telling the
             // orchestrator it has stopped in the same breath would have it act on an answer that

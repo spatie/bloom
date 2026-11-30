@@ -594,6 +594,7 @@ final class WorkspaceModel {
         do {
             let next = try await store.replaceWorkspaceConversation(id: previous.id, controls: controls)
             transcripts.removeValue(forKey: previous.id)?.teardown()
+            app.saveLimitResume(nil, for: previous.id)
             app.bridge?.retire(sessionID: previous.id)
             WorkspaceTabsStore.shared.replaceConversation(previous.id, with: next.id, in: self)
             if let index = sessions.firstIndex(where: { $0.id == previous.id }) { sessions[index] = next }
@@ -653,6 +654,7 @@ final class WorkspaceModel {
         do {
             let next = try await store.replaceWorkspaceConversation(id: session.id, controls: controls)
             transcripts.removeValue(forKey: session.id)?.teardown()
+            app.saveLimitResume(nil, for: session.id)
             app.bridge?.retire(sessionID: session.id)
             await reloadSessions()
             activeSessionID = next.id
@@ -671,6 +673,7 @@ final class WorkspaceModel {
             app.notice = BloomNotice(message: "Could not close the conversation: \(error.readableMessage)")
             return
         }
+        app.saveLimitResume(nil, for: session.id)
         let tabs = WorkspaceTabsStore.shared
         tabs.prepareToClose(.chat(session.id), in: self)
         tabs.forget(.chat(session.id), workspaceID: workspace.id)
