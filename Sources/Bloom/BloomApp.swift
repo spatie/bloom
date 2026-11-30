@@ -117,6 +117,8 @@ struct BloomApp: App {
         // `Bloom --teardown-probe <out.json>` leaves Home while the window is in live resize,
         // which is the AttributeGraph abort `HomePresence` exists to stop. See `TeardownProbe`.
         if TeardownProbe.isRequested { TeardownProbe.schedule() }
+        if HostDepthProbe.isRequested { HostDepthProbe.schedule() }
+        if ComposerHostProbe.isRequested { ComposerHostProbe.schedule() }
         #endif
         Log.launchStep("app initialised")
     }
