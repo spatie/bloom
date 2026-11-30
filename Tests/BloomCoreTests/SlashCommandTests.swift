@@ -313,6 +313,46 @@ struct SlashCommandTests {
         #expect(!tree.names().contains("laravel:starter-kit-upgrade"))
     }
 
+    @Test("a plugin the organisation enables in its managed settings is offered")
+    func managedSettingsEnableAPlugin() throws {
+        let tree = try Tree()
+        let root = try installPlugin(
+            tree,
+            name: "ownweb",
+            version: "672ce5de1136",
+            skills: ["merge": "Merge a reviewed merge request"]
+        )
+        try writePluginConfig(tree, enabled: [:], installed: ["ownweb@ownweb": root])
+        #expect(!tree.names().contains("ownweb:merge"))
+
+        try tree.write(".claude/remote-settings.json", #"{"enabledPlugins": {"ownweb@ownweb": true}}"#)
+        #expect(tree.names().contains("ownweb:merge"))
+    }
+
+    @Test("a plugin the organisation switches off stays off, whatever the person's own settings say")
+    func managedSettingsOutrankPersonalOnes() throws {
+        let tree = try Tree()
+        let root = try installPlugin(
+            tree,
+            name: "ponytail",
+            version: "1.0.0",
+            commands: ["braid": "Braid something"]
+        )
+        try writePluginConfig(
+            tree,
+            enabled: ["ponytail@ownweb": true],
+            installed: ["ponytail@ownweb": root]
+        )
+        try tree.write(
+            ".claude/settings.local.json",
+            #"{"enabledPlugins": {"ponytail@ownweb": true}}"#,
+            under: tree.project
+        )
+        try tree.write(".claude/remote-settings.json", #"{"enabledPlugins": {"ponytail@ownweb": false}}"#)
+
+        #expect(!tree.names().contains("ponytail:braid"))
+    }
+
     @Test("a plugin that is enabled but not installed anywhere is skipped rather than guessed at")
     func enabledButMissingPlugin() throws {
         let tree = try Tree()

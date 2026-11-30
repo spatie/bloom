@@ -20,8 +20,9 @@ import Foundation
 ///
 /// Nothing here opens a credential. `~/.claude.json`, `~/.claude/.credentials.json` and
 /// `~/.codex/auth.json` are never touched. The only files read are markdown frontmatter,
-/// `settings.json` for its `enabledPlugins` key, and `installed_plugins.json` for its install
-/// paths, and the only things carried out of any of them are a name and a one line description.
+/// `settings.json` and `remote-settings.json` for their `enabledPlugins` key, and
+/// `installed_plugins.json` for its install paths, and the only things carried out of any of them
+/// are a name and a one line description.
 public enum SlashCommandIndex {
     /// How deep a `commands` or `skills` tree is followed. Enough for the deepest namespacing
     /// anyone writes, shallow enough that a stray symlink into a home directory cannot become a
@@ -258,10 +259,14 @@ public enum SlashCommandIndex {
         return found
     }
 
-    /// The `enabledPlugins` map, user settings first and this repository's settings on top.
+    /// The `enabledPlugins` map, user settings first, this repository's settings on top, and the
+    /// organisation's managed settings over everything.
     ///
-    /// `settings.local.json` is read last because that is the file a person uses to turn one
-    /// plugin off for one checkout, and it has to be able to win.
+    /// `settings.local.json` comes after the shared project file because that is the file a person
+    /// uses to turn one plugin off for one checkout. `remote-settings.json` comes last of all: it
+    /// is the organisation's managed settings as the CLI synced them, and the CLI ranks those above
+    /// every file a person writes. A team plugin enabled only there was missing from the menu
+    /// while the CLI loaded it, so `/ownweb:merge` said "No command matches" and then ran.
     static func enabledPluginKeys(home: String, project: String?) -> Set<String> {
         var flags: [String: Bool] = [:]
 
@@ -270,6 +275,7 @@ public enum SlashCommandIndex {
             files.append("\(project)/.claude/settings.json")
             files.append("\(project)/.claude/settings.local.json")
         }
+        files.append("\(home)/.claude/remote-settings.json")
 
         for file in files {
             guard let object = json(at: file),
