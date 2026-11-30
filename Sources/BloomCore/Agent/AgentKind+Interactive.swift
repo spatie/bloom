@@ -10,18 +10,21 @@ public extension AgentKind {
         permissionMode: PermissionMode? = nil,
         resuming: String? = nil,
         bridge: BridgeHandle? = nil,
-        accountHome: String? = nil
+        accountHome: String? = nil,
+        advisor: AdvisorLaunch = .consult(.inherit)
     ) -> String? {
         guard let arguments = interactiveArguments(
             prompt: prompt, sessionID: sessionID, model: model,
-            effort: effort, permissionMode: permissionMode, resuming: resuming, bridge: bridge
+            effort: effort, permissionMode: permissionMode, resuming: resuming, bridge: bridge, advisor: advisor
         ) else { return nil }
+        let environment = self == .claudeCode ? advisor.applying(to: [:]) : [:]
         let command = TerminalLaunchScript.shellCommand(
             directory: directory,
             executable: "/usr/bin/env",
             arguments: [
                 "-u", "NO_COLOR"
-            ] + AgentAccountEnvironment.shellArguments(kind: self, home: accountHome) + [
+            ] + AgentAccountEnvironment.shellArguments(kind: self, home: accountHome)
+                + environment.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" } + [
                 "TERM=xterm-256color", "COLORTERM=truecolor",
                 "BLOOM_CLI_STATUS_FILE=\(Self.interactiveStatusURL(sessionID: sessionID).path)",
                 executableName
@@ -41,7 +44,8 @@ public extension AgentKind {
         effort: String,
         permissionMode: PermissionMode? = nil,
         resuming: String? = nil,
-        bridge: BridgeHandle? = nil
+        bridge: BridgeHandle? = nil,
+        advisor: AdvisorLaunch = .consult(.inherit)
     ) -> [String]? {
         let events = [
             "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
@@ -58,7 +62,9 @@ public extension AgentKind {
                 "matcher": "permission_prompt|idle_prompt",
                 "hooks": [hook]
             ]]
-            guard let data = try? JSONSerialization.data(withJSONObject: ["hooks": hooks], options: [.sortedKeys]),
+            var settingsObject: [String: Any] = ["hooks": hooks]
+            if let model = advisor.settingValue { settingsObject["advisorModel"] = model }
+            guard let data = try? JSONSerialization.data(withJSONObject: settingsObject, options: [.sortedKeys]),
                   let settings = String(data: data, encoding: .utf8) else { return nil }
             arguments = resuming.map { ["--resume", $0] } ?? ["--session-id", sessionID.rawValue]
             arguments += ["--settings", settings]

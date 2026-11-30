@@ -99,6 +99,40 @@ struct InteractiveAgentTests {
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("unwanted").path))
     }
 
+    @Test("Prepared CLI launches carry the advisor choice without losing lifecycle hooks", arguments: [
+        AdvisorLaunch.consult(.opus), .off, .consult(.inherit)
+    ])
+    func advisorLaunch(advisor: AdvisorLaunch) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("bloom-advisor-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fakeCLI = root.appendingPathComponent("claude")
+        let script = """
+        #!/bin/sh
+        printf 'disabled=%s\\n' "$CLAUDE_CODE_DISABLE_ADVISOR_TOOL"
+        for argument do printf '%s\\n' "$argument"; done
+        """
+        try Data(script.utf8).write(to: fakeCLI)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeCLI.path)
+        let command = try #require(AgentKind.claudeCode.prepareInteractiveCommand(
+            directory: root.path, prompt: "", sessionID: .new(), model: "sonnet", effort: "",
+            base: root, advisor: advisor
+        ))
+        let result = try await Shell.run("/bin/sh", ["-c", command], env: [
+            "PATH": root.path + ":/usr/bin:/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": ""
+        ])
+        #expect(result.ok)
+        let lines = result.stdout.split(separator: "\n").map(String.init)
+        #expect(lines.first == (advisor == .off ? "disabled=1" : "disabled="))
+        #expect(lines.filter { $0 == "--settings" }.count == 1)
+        let index = try #require(lines.firstIndex(of: "--settings"))
+        let settings = try #require(JSONSerialization.jsonObject(with: Data(lines[index + 1].utf8)) as? [String: Any])
+        #expect(settings["advisorModel"] as? String == (advisor == .consult(.opus) ? "opus" : nil))
+        let hooks = try #require(settings["hooks"] as? [String: Any])
+        #expect(hooks["PermissionRequest"] != nil)
+        #expect(hooks["Stop"] != nil)
+    }
+
     @Test("Resume preserves native identity without replaying the opening prompt", arguments: [AgentKind.claudeCode, .codex])
     func resume(agent: AgentKind) throws {
         let arguments = try #require(agent.interactiveArguments(

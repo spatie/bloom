@@ -30,13 +30,15 @@ final class TerminalSessionStore {
 
     func prepareCLICommand(
         for session: Session, workspace: Workspace, prompt: String, resuming: String? = nil,
-        accountHome: String? = nil
-    ) throws -> String? {
+        accountHome: String? = nil, store: Store
+    ) async throws -> String? {
+        let advisor = session.agentKind == .claudeCode
+            ? await ChatAdvisor.launch(sessionID: session.id, in: store) : .consult(.inherit)
         let handle = cliBridge(for: session, workspace: workspace)
         return try session.agentKind.prepareInteractiveCommand(
             directory: workspace.path, prompt: prompt, sessionID: session.id,
             model: session.model, effort: session.effort, permissionMode: session.permissionMode,
-            resuming: resuming, bridge: handle, accountHome: accountHome
+            resuming: resuming, bridge: handle, accountHome: accountHome, advisor: advisor
         )
     }
 
@@ -561,9 +563,9 @@ final class TerminalSessionStore {
                     do {
                         let accountHome = try await store.accountForLaunch(session: session)
                             .map(store.agentAccountHome)
-                        if let resume = try prepareCLICommand(
+                        if let resume = try await prepareCLICommand(
                             for: session, workspace: workspace, prompt: "", resuming: externalSession,
-                            accountHome: accountHome
+                            accountHome: accountHome, store: store
                         ), isPresent {
                             await recall.rememberResume(resume, inPane: tab.id, store: store)
                         }

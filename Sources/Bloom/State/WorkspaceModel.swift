@@ -1491,11 +1491,12 @@ final class WorkspaceModel {
     }
 
     private func prepareCLICommand(for session: Session, prompt: String) async -> String? {
+        guard let store else { return nil }
         do {
-            let profile = try await store?.accountForLaunch(session: session)
-            return try TerminalSessionStore.shared.prepareCLICommand(
+            let profile = try await store.accountForLaunch(session: session)
+            return try await TerminalSessionStore.shared.prepareCLICommand(
                 for: session, workspace: workspace, prompt: prompt,
-                accountHome: profile.flatMap { store?.agentAccountHome($0) }
+                accountHome: profile.map(store.agentAccountHome), store: store
             )
         } catch {
             app.alert = BloomAlert(title: "Could not launch the agent", message: error.readableMessage)

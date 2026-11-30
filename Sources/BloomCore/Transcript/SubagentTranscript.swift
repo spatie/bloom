@@ -205,6 +205,10 @@ public struct SubagentTranscript: Sendable, Equatable {
 
     private static func read(_ json: JSONValue, raw: Data) -> [Reading] {
         guard let type = json["type"]?.stringValue else { return [] }
+        // These do not draw a row, but the fold needs them to label the advisor's consultation.
+        if type == "stream_event", AdvisorConsultation.usageReport(in: raw) != nil {
+            return [.row(kind: .system, payload: raw, refID: nil)]
+        }
         guard type == "user" || type == "assistant" else { return [] }
         guard let message = json["message"] else { return [] }
         let isUser = type == "user"
@@ -255,11 +259,13 @@ public struct SubagentTranscript: Sendable, Equatable {
             guard !isUser, !thought.isEmpty, let payload = payload() else { return nil }
             return .row(kind: .thinking, payload: payload, refID: nil)
 
-        case "tool_use":
-            guard !isUser, let payload = payload() else { return nil }
+        // A subagent inherits the advisor, so its run holds the same two blocks a chat does.
+        case "tool_use", AdvisorConsultation.callType:
+            let isToolCall = block["type"]?.stringValue == "tool_use" || AdvisorConsultation.isCall(block)
+            guard !isUser, isToolCall, let payload = payload() else { return nil }
             return .row(kind: .toolUse, payload: payload, refID: block["id"]?.stringValue)
 
-        case "tool_result":
+        case "tool_result", AdvisorConsultation.resultType:
             guard let payload = payload() else { return nil }
             return .row(kind: .toolResult, payload: payload, refID: block["tool_use_id"]?.stringValue)
 
