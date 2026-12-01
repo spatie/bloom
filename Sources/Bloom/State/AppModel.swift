@@ -952,6 +952,21 @@ final class AppModel {
         }
     }
 
+    /// A turn's report, written to the login that ran the turn. See `QuotaOwner`.
+    func recordQuotas(_ reported: [AgentQuota], owner: QuotaOwner) async {
+        switch owner {
+        case .system:
+            await recordQuotas(reported)
+        case .profile(let id):
+            let updated = ProfileUsage.recording(reported, for: id, in: profileUsage)
+            if updated != profileUsage { profileUsage = updated }
+        }
+    }
+
+    func quotas(for owner: QuotaOwner) -> [AgentQuota] {
+        owner.quotas(system: quotas, profiles: profileUsage)
+    }
+
     func reloadQuotas() async {
         guard let store else { return }
         let loaded = (try? await store.quotas()) ?? []
@@ -1008,12 +1023,8 @@ final class AppModel {
             )
             guard !Task.isCancelled,
                   let current = try? await store.agentAccountProfiles() else { return }
-            let byID = Dictionary(uniqueKeysWithValues: readings.map { ($0.id, $0) })
-            self?.profileUsage = current.compactMap { profile in
-                guard var reading = byID[profile.id] else { return nil }
-                reading.profile = profile
-                return reading
-            }
+            guard let self else { return }
+            profileUsage = ProfileUsage.applying(readings, to: current, over: profileUsage)
         }
     }
 

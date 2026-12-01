@@ -266,7 +266,7 @@ public enum AgentQuotaSources {
     /// outcome as never having been asked and is why nothing here throws.
     public static func readAll(
         _ sources: [any AgentQuotaSource] = AgentQuotaSources.all(),
-        at now: Date = Date()
+        at now: Date? = nil
     ) async -> [AgentQuota] {
         await report(sources, at: now).quotas
     }
@@ -274,17 +274,22 @@ public enum AgentQuotaSources {
     /// The same asks, with what each answer says about the account as well as its windows. One
     /// ask, two readers: the plan and the balances ride in the same answer, so reading them costs
     /// nothing extra. See `AgentAccount`.
+    ///
+    /// **Stamped when the answer arrives, not when the ask went out**, which is what `now` left
+    /// out means. `QuotaMerge` drops a report older than the row on file, so an answer dated from
+    /// before a turn's own event, which can land during the ask, was thrown away whole.
     public static func report(
         _ sources: [any AgentQuotaSource] = AgentQuotaSources.all(),
-        at now: Date = Date()
+        at now: Date? = nil
     ) async -> QuotaReport {
         await withTaskGroup(of: QuotaReport.self) { group in
             for source in sources {
                 group.addTask {
                     guard let payload = await source.read() else { return QuotaReport() }
+                    let answeredAt = now ?? Date()
                     return QuotaReport(
-                        quotas: AgentQuotaAdapters.quotas(fromRateLimitEvent: payload, at: now),
-                        accounts: AgentAccountReader.account(from: payload, at: now).map { [$0] } ?? []
+                        quotas: AgentQuotaAdapters.quotas(fromRateLimitEvent: payload, at: answeredAt),
+                        accounts: AgentAccountReader.account(from: payload, at: answeredAt).map { [$0] } ?? []
                     )
                 }
             }
