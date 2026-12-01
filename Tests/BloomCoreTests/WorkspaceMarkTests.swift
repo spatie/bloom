@@ -116,6 +116,25 @@ struct WorkspaceMarkTests {
         #expect(workspace(colour: "").colourMark == nil)
     }
 
+    @Test("only a workspace that was not held before counts as newly held")
+    func newlyHeldIsTheTransitionOnly() {
+        let staying = workspace()
+        let held = workspace()
+        let released = workspace()
+        let already = workspace()
+        func onHold(_ value: Workspace, _ isHeld: Bool) -> Workspace {
+            var copy = value
+            copy.onHold = isHeld
+            return copy
+        }
+
+        let before = [onHold(staying, false), onHold(held, false), onHold(released, true), onHold(already, true)]
+        let after = [onHold(staying, false), onHold(held, true), onHold(released, false), onHold(already, true)]
+
+        #expect(WorkspaceOnHoldMark.newlyHeld(from: before, to: after) == [held.id])
+        #expect(WorkspaceOnHoldMark.newlyHeld(from: [], to: [onHold(held, true)]) == [held.id])
+    }
+
     @Test("a colour in the list is described by its name")
     func aListedColourIsNamed() {
         #expect(workspace(colour: "22A06B").colourDescription == "Green")

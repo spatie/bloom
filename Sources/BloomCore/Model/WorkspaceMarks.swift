@@ -115,6 +115,14 @@ public enum WorkspaceOnHoldMark {
     public static func isEnabled(_ action: OnHoldMarkAction, turnIsOpen: Bool) -> Bool {
         action == .takeOffHold || !turnIsOpen
     }
+
+    /// The workspaces a reload puts on hold, whoever wrote the mark: the menu, the workspace's own
+    /// agent at the end of its turn, or another agent over the bridge. Their idle agents are let
+    /// go, and the next message starts them again on the same session.
+    public static func newlyHeld(from before: [Workspace], to after: [Workspace]) -> [WorkspaceID] {
+        let heldBefore = Set(before.filter(\.onHold).map(\.id))
+        return after.filter { $0.onHold && !heldBefore.contains($0.id) }.map(\.id)
+    }
 }
 
 // MARK: - The colour

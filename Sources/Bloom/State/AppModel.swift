@@ -868,6 +868,7 @@ final class AppModel {
             // `refreshDiffStats` has compared before assigning all along; this is the same rule in
             // the other place that publishes.
             let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            releaseIdleAgents(of: WorkspaceOnHoldMark.newlyHeld(from: workspaces, to: reconciled))
             // A project added, removed, hidden or unhidden takes rows out of the sidebar or puts
             // them in, and the curve has to be on this write for the list to play it: keyed to a
             // value in the sidebar, the rows went in a single frame. Both lists go in the one

@@ -330,6 +330,7 @@ final class AskModel {
             try await store.setSetting(ConversationListing.onHoldKey(id), onHold ? "1" : nil)
             if onHold {
                 conversationsOnHold.insert(id)
+                await transcripts[id]?.releaseIdleProvider()
             } else {
                 conversationsOnHold.remove(id)
             }

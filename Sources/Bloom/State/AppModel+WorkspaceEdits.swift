@@ -86,6 +86,14 @@ extension AppModel {
         _ = try? await store.update(workspaceID: workspace.id) { $0.onHold = onHold }
     }
 
+    /// Called from the reload that publishes the mark, so every writer of it is covered.
+    func releaseIdleAgents(of held: [WorkspaceID]) {
+        for id in held {
+            guard let model = existingModel(for: id) else { continue }
+            Task { await model.releaseIdleAgents() }
+        }
+    }
+
     /// Carries out a hold the workspace's own agent asked for, now that its turn has ended.
     ///
     /// Asked again, because a crew member or a queued message can have arrived since. Only the

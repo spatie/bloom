@@ -1765,11 +1765,22 @@ final class TranscriptModel {
     }
 
     private func evictIdleProvider() async {
+        guard let store, runner != nil else { return }
+        let stored = try? await store.setting(ProviderIdlePolicy.settingKey)
+        guard let duration = ProviderIdlePolicy.duration(stored: stored) else { return }
+        await evictProvider(idleFor: duration)
+    }
+
+    /// Lets the agent process go now, for a chat put on hold. The same guards as the idle policy,
+    /// so a turn, a queued message or background work keeps it; the next message resumes it.
+    func releaseIdleProvider() async {
+        await evictProvider(idleFor: .zero)
+    }
+
+    private func evictProvider(idleFor duration: Duration) async {
         guard let store, let current = runner, !isRunning, !isAwaitingPermission,
               sending == nil, pendingDeliveries.isEmpty, !subagents.isAnythingRunning else { return }
-        let stored = try? await store.setting(ProviderIdlePolicy.settingKey)
-        guard let duration = ProviderIdlePolicy.duration(stored: stored),
-              let waiting = try? await store.pendingDeliveries(sessionID: session.id), waiting.isEmpty,
+        guard let waiting = try? await store.pendingDeliveries(sessionID: session.id), waiting.isEmpty,
               !isRunning, sending == nil else { return }
         guard await current.evictIfIdle(for: duration), runner === current else { return }
         pumpTask?.cancel()
