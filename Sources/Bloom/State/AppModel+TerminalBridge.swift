@@ -33,17 +33,14 @@ extension AppModel {
         let tabs = WorkspaceTabsStore.shared
         var opened: CenterTab?
 
+        if !order.focus { tabs.holdFront(in: model) }
         NewPane.open(.terminal, in: model, title: order.title, openedByAgent: true) { content in
             guard case .tool(let id) = content,
                   let tab = CenterTabStore.shared.tabs(for: workspaceID).first(where: { $0.id == id })
             else { return }
 
             opened = tab
-            if order.focus {
-                tabs.select(content, in: model)
-            } else {
-                tabs.reveal(content, in: model)
-            }
+            if order.focus { tabs.select(content, in: model) }
 
             let sessions = TerminalSessionStore.shared
             sessions.run(order.command, inPaneID: tab.id)

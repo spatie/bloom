@@ -688,16 +688,22 @@ extension AppModel {
     func openPaneForBridge(_ order: PaneOrder, in workspaceID: WorkspaceID) async -> PaneOutcome {
         guard let model = paneTarget(workspaceID) else { return .refused(Self.noWorkspaceForPane) }
         let tabs = WorkspaceTabsStore.shared
+        // Selected only when asked. A pane opened in the background is still in the strip, which
+        // is the whole point of being able to ask for one: the agent has put it within reach
+        // without taking the reader out of what they are doing.
+        // Creating a chat makes it the active one, and the inspector, a notification reply and a
+        // handoff all follow the active chat, so a chat opened behind gives that back too.
+        let previouslyActive = model.activeSessionID
+        if !order.focus { tabs.holdFront(in: model) }
         NewPane.open(
             order.kind, in: model, url: order.url ?? "", title: order.title, openedByAgent: true
         ) { content in
-            // Placed either way, and selected only when asked. A pane opened in the background is
-            // still in the strip, which is the whole point of being able to ask for one: the
-            // agent has put it within reach without taking the reader out of what they are doing.
             if order.focus {
                 tabs.select(content, in: model)
-            } else {
-                tabs.reveal(content, in: model)
+            } else if let previouslyActive, case .chat(let created) = content,
+                      model.activeSessionID == created {
+                // Only while the new chat still holds it: a chat the reader clicked meanwhile stays.
+                model.adoptActiveChat(previouslyActive)
             }
         }
         return .opened(order.confirmation)
