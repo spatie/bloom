@@ -14,6 +14,10 @@ import Foundation
 ///   5. `<checkout>/.claude/commands/**.md`.
 ///   6. `<checkout>/.claude/skills/*/SKILL.md`.
 ///
+/// `~/.claude` stands for the Claude configuration directory, which is another one for a chat
+/// running under an agent account: its CLI is started with `CLAUDE_CONFIG_DIR` and reads nothing
+/// from `~/.claude`. Codex likewise reads its account's `CODEX_HOME`.
+///
 /// Codex and shared skills follow Claude entries within each scope. Workspace entries always
 /// override user entries. A supplied Codex list replaces the fallback, including when empty,
 /// so a disabled skill is not silently reintroduced from disk.
@@ -43,22 +47,27 @@ public enum SlashCommandIndex {
     /// Everything, sorted by name.
     ///
     /// Synchronous and pure with respect to its arguments, so the tests can point it at a fixture
-    /// tree and the app can run it on a background task.
+    /// tree and the app can run it on a background task. `homes` names the configuration
+    /// directories the chat's CLI really reads; nil in either means the CLI's own default.
     public static func discover(
-        home: String, project: String?, codexSkills: [SlashCommand]? = nil, codexHome: String? = nil
+        home: String,
+        project: String?,
+        homes: SlashCommandHomes = SlashCommandHomes(),
+        codexSkills: [SlashCommand]? = nil
     ) -> [SlashCommand] {
         var byName: [String: SlashCommand] = [:]
+        let claudeRoot = homes.claude ?? "\(home)/.claude"
 
         func add(_ commands: [SlashCommand]) {
             for command in commands { byName[command.name] = command }
         }
 
         add(builtIns)
-        add(commands(in: "\(home)/.claude/commands", namespace: nil, scope: .user))
-        add(skills(in: "\(home)/.claude/skills", namespace: nil, scope: .user))
-        add(pluginEntries(home: home, project: project))
+        add(commands(in: "\(claudeRoot)/commands", namespace: nil, scope: .user))
+        add(skills(in: "\(claudeRoot)/skills", namespace: nil, scope: .user))
+        add(pluginEntries(claudeRoot: claudeRoot, project: project))
 
-        let codexRoot = codexHome ?? "\(home)/.codex"
+        let codexRoot = homes.codex ?? "\(home)/.codex"
         if let codexSkills {
             add(codexSkills.filter { $0.scope != .project })
         } else {
@@ -234,10 +243,10 @@ public enum SlashCommandIndex {
     /// fetched side by side, and the marketplace checkouts beside it hold dozens of plugins that
     /// were never installed at all. Walking that tree without asking would offer seven copies of
     /// the same stale command.
-    static func pluginEntries(home: String, project: String?) -> [SlashCommand] {
-        let enabled = enabledPluginKeys(home: home, project: project)
+    static func pluginEntries(claudeRoot: String, project: String?) -> [SlashCommand] {
+        let enabled = enabledPluginKeys(claudeRoot: claudeRoot, project: project)
         guard !enabled.isEmpty else { return [] }
-        let installed = installPaths(home: home)
+        let installed = installPaths(claudeRoot: claudeRoot)
 
         var found: [SlashCommand] = []
         for key in enabled.sorted() {
@@ -267,15 +276,15 @@ public enum SlashCommandIndex {
     /// is the organisation's managed settings as the CLI synced them, and the CLI ranks those above
     /// every file a person writes. A team plugin enabled only there was missing from the menu
     /// while the CLI loaded it, so `/ownweb:merge` said "No command matches" and then ran.
-    static func enabledPluginKeys(home: String, project: String?) -> Set<String> {
+    static func enabledPluginKeys(claudeRoot: String, project: String?) -> Set<String> {
         var flags: [String: Bool] = [:]
 
-        var files = ["\(home)/.claude/settings.json"]
+        var files = ["\(claudeRoot)/settings.json"]
         if let project {
             files.append("\(project)/.claude/settings.json")
             files.append("\(project)/.claude/settings.local.json")
         }
-        files.append("\(home)/.claude/remote-settings.json")
+        files.append("\(claudeRoot)/remote-settings.json")
 
         for file in files {
             guard let object = json(at: file),
@@ -290,8 +299,8 @@ public enum SlashCommandIndex {
     }
 
     /// Where each installed plugin actually lives, keyed the same way `enabledPlugins` keys it.
-    static func installPaths(home: String) -> [String: String] {
-        let file = "\(home)/.claude/plugins/installed_plugins.json"
+    static func installPaths(claudeRoot: String) -> [String: String] {
+        let file = "\(claudeRoot)/plugins/installed_plugins.json"
         guard let object = json(at: file),
               let plugins = object["plugins"] as? [String: Any] else { return [:] }
 

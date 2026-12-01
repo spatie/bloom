@@ -353,6 +353,49 @@ struct SlashCommandTests {
         #expect(!tree.names().contains("ponytail:braid"))
     }
 
+    @Test("a chat under an agent account is offered that account's commands, not ~/.claude's")
+    func accountConfigurationDirectory() throws {
+        let tree = try Tree()
+        let account = TestScratch.unique("account")
+        try tree.skill(".claude/skills/personal-only", name: "personal-only", description: "Only in ~/.claude")
+        try tree.skill("skills/account-only", name: "account-only", description: "Only in the account", under: account)
+        try tree.write("remote-settings.json", #"{"enabledPlugins": {"team@team": true}}"#, under: account)
+        let root = try installPlugin(tree, name: "team", version: "1.0.0", skills: ["ship": "Ship it"])
+        try tree.write(
+            "plugins/installed_plugins.json",
+            #"{"version": 2, "plugins": {"team@team": [{"scope": "user", "installPath": "\#(root)"}]}}"#,
+            under: account
+        )
+
+        let names = SlashCommandIndex.discover(
+            home: tree.home, project: tree.project, homes: SlashCommandHomes(claude: account)
+        ).map(\.name)
+
+        #expect(names.contains("account-only"))
+        #expect(names.contains("team:ship"))
+        #expect(!names.contains("personal-only"))
+        #expect(tree.names().contains("personal-only"))
+    }
+
+    @Test("an account's home is the configuration directory of its own agent only", arguments: [
+        (AgentKind.claudeCode, SlashCommandHomes(claude: "/accounts/a", codex: "/env/codex")),
+        (AgentKind.codex, SlashCommandHomes(claude: "/env/claude", codex: "/accounts/a")),
+        (AgentKind.grok, SlashCommandHomes(claude: "/env/claude", codex: "/env/codex")),
+    ])
+    func homesFollowTheAgent(kind: AgentKind, expected: SlashCommandHomes) {
+        let environment = ["CLAUDE_CONFIG_DIR": "/env/claude", "CODEX_HOME": "/env/codex"]
+        let homes = SlashCommandHomes(kind: kind, accountHome: "/accounts/a", environment: environment)
+        #expect(homes == expected)
+    }
+
+    @Test("with no account and nothing in the environment, the CLI defaults are used")
+    func homesDefault() {
+        let homes = SlashCommandHomes(
+            kind: .claudeCode, accountHome: nil, environment: ["CLAUDE_CONFIG_DIR": "", "PATH": "/bin"]
+        )
+        #expect(homes == SlashCommandHomes())
+    }
+
     @Test("a plugin that is enabled but not installed anywhere is skipped rather than guessed at")
     func enabledButMissingPlugin() throws {
         let tree = try Tree()

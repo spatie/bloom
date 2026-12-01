@@ -33,6 +33,12 @@ struct ComposerPrompt<Footer: View>: View {
     /// Which bucket of `PromptAttachmentStore` this prompt is filling: a session id in a
     /// conversation, a draft id in the create window.
     var attachmentKey: String
+    /// Which configuration directories the chat's CLI reads, which decides what `/` offers. Asked
+    /// rather than passed, because a chat's account can still change until its first launch.
+    var slashCommandHomes: @MainActor () async -> SlashCommandHomes = { SlashCommandCatalog.defaultHomes }
+    /// The agent the chat runs, which is what decides whose account `slashCommandHomes` answers
+    /// for. A closure cannot say it has changed, so this is what re-asks it.
+    var slashCommandAgent: AgentKind = .claudeCode
 
     /// The review comments riding with the next message, drawn as chips above the text the way
     /// the `/command` chip is. Only a conversation has any: the create window has no diff to have
@@ -90,7 +96,7 @@ struct ComposerPrompt<Footer: View>: View {
     /// pane and everything in it is built again on the way back. This starts as an empty one so
     /// there is something to read on the pass before that task runs. See
     /// `SlashCommandCatalog.shared(for:)`.
-    @State private var slashCatalog = SlashCommandCatalog()
+    @State private var slashCatalog = SlashCommandCatalog(homes: SlashCommandHomes())
     /// Whether the pointer has settled on the command chip, which is what puts its card up.
     @State private var isCommandPreviewed = false
     @State private var fileMatches: [FileMatch] = []
@@ -244,17 +250,19 @@ struct ComposerPrompt<Footer: View>: View {
             applyCaptureAttachments()
         }
         .onDisappear { editor.cancelRoutedDrops() }
-        .task(id: mentionRoot) {
-            let catalog = SlashCommandCatalog.shared(for: mentionRoot)
-            slashCatalog = catalog
-            await catalog.load(workspacePath: mentionRoot)
-        }
         // Opening the menu is the only moment a stale list can be seen, so it is the only moment
         // worth re-reading one. A skill written in another window while Bloom stayed open is in
-        // the list by the time the user has finished typing the slash.
-        .task(id: openMenu.kind == .slash) {
-            guard openMenu.kind == .slash else { return }
-            await slashCatalog.refreshIfStale(workspacePath: mentionRoot)
+        // the list by the time the user has finished typing the slash, and so is a project
+        // default account changed before this chat's first launch.
+        //
+        // One task, identified by the session as well as the menu, because this view outlives a
+        // session: the centre pane is reused across them, and a menu task keyed on the menu alone
+        // survived a switch and adopted the previous chat's list over the new one's.
+        .task(id: SlashCatalogTaskID(
+            root: mentionRoot, key: attachmentKey, agent: slashCommandAgent,
+            isMenuOpen: openMenu.kind == .slash
+        )) {
+            await adoptSlashCatalog(refreshing: openMenu.kind == .slash)
         }
         .task(id: openMenu.mention?.query) { await refreshFileMatches() }
         .onChange(of: text) { _, _ in menuIndex = 0 }
@@ -493,6 +501,25 @@ struct ComposerPrompt<Footer: View>: View {
 
     // MARK: - Completion
 
+    /// Points this composer at the shared list for its checkout and its chat's configuration
+    /// directories, and loads it if nobody has.
+    ///
+    /// The directories are asked for before anything is read. Loading the default ones first and
+    /// swapping would cost every chat under an agent account a second disk walk and a second Codex
+    /// process, and would show it the wrong commands in between.
+    private func adoptSlashCatalog(refreshing: Bool) async {
+        let root = mentionRoot
+        let homes = await slashCommandHomes()
+        guard !Task.isCancelled else { return }
+        let catalog = SlashCommandCatalog.shared(for: root, homes: homes)
+        if slashCatalog !== catalog { slashCatalog = catalog }
+        if refreshing {
+            await catalog.refreshIfStale(workspacePath: root)
+        } else {
+            await catalog.load(workspacePath: root)
+        }
+    }
+
     private func refreshFileMatches() async {
         guard let token = activeMenu.mention else {
             fileMatches = []
@@ -727,4 +754,12 @@ struct ComposerPrompt<Footer: View>: View {
         // at the caret, over the selection if there is one.
         await add(panel.urls.map { .file($0) }, replacing: NSRange(location: caret, length: 0))
     }
+}
+
+/// What the slash list depends on besides the directories, which are asked for inside the task.
+private struct SlashCatalogTaskID: Hashable {
+    let root: String
+    let key: String
+    let agent: AgentKind
+    let isMenuOpen: Bool
 }

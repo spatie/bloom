@@ -629,6 +629,18 @@ struct CreateWorkspaceView: View {
         )
     }
 
+    /// The directories the first chat's CLI will read: a new chat launches under the project's
+    /// default account for its agent.
+    private func slashCommandHomes() async -> SlashCommandHomes {
+        let kind = controls.agentKind
+        var accountHome: String?
+        if !isConversation, let repoID, let store = app.store,
+           let profile = try? await store.defaultAccountProfile(for: repoID, kind: kind) {
+            accountHome = store.agentAccountHome(profile)
+        }
+        return SlashCommandHomes(kind: kind, accountHome: accountHome, environment: Shell.environment())
+    }
+
     /// Chat mode, which is what this was before a second button was put in its footer.
     private var chatBox: some View {
         ComposerPrompt(
@@ -638,6 +650,8 @@ struct CreateWorkspaceView: View {
             mentionRoot: isConversation ? stagingDirectory : (repo?.path ?? stagingDirectory),
             attachmentRoot: stagingDirectory,
             attachmentKey: draftID,
+            slashCommandHomes: slashCommandHomes,
+            slashCommandAgent: controls.agentKind,
             placeholder: isConversation
                 ? "What would you like to talk about?"
                 : "Describe the task, @mention files, run /commands",
