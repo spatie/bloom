@@ -831,6 +831,7 @@ final class TranscriptModel {
         // Ask Bloom is the only transcript with no workspace, and the only one named this way.
         if workspace == nil {
             let id = session.id
+            app.ask.noteMessageSent(id)
             Task { await app.ask.nameFromFirstMessage(id, prompt: body) }
         }
         messageArrivals.sent(delivery.id)

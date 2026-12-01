@@ -55,6 +55,10 @@ extension Store {
             [.text(delivery.targetSessionID)]
         )
         try db.run(
+            "DELETE FROM settings WHERE key = ?",
+            [.text(ConversationListing.onHoldKey(delivery.targetSessionID))]
+        )
+        try db.run(
             """
             INSERT INTO deliveries
                 (id, target_session_id, source_workspace_id, kind, verdict, body, crew_payload,

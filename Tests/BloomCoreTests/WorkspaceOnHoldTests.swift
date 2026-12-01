@@ -37,4 +37,18 @@ struct WorkspaceOnHoldTests {
         #expect(try await store.workspace(id: spoken.id)?.onHold == false)
         #expect(try await store.workspace(id: other.id)?.onHold == true)
     }
+
+    @Test("a message takes its own project-free conversation off hold and no other")
+    func aMessageTakesItsConversationOffHold() async throws {
+        let store = try makeTestStore("on-hold")
+        let spoken = try await store.upsert(Session(workspaceID: nil, title: "Spoken"))
+        let other = try await store.upsert(Session(workspaceID: nil, title: "Other"))
+        try await store.setSetting(ConversationListing.onHoldKey(spoken.id), "1")
+        try await store.setSetting(ConversationListing.onHoldKey(other.id), "1")
+
+        try await store.enqueueDelivery(Delivery(targetSessionID: spoken.id, body: "carry on"))
+
+        #expect(try await store.setting(ConversationListing.onHoldKey(spoken.id)) == nil)
+        #expect(try await store.setting(ConversationListing.onHoldKey(other.id)) == "1")
+    }
 }

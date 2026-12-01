@@ -31,7 +31,7 @@ struct SidebarOnHoldHeader: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityLabel(count == 1 ? "On hold, 1 workspace" : "On hold, \(count) workspaces")
+        .accessibilityLabel(count == 1 ? "On hold, 1 item" : "On hold, \(count) items")
         .accessibilityValue(isFolded ? "Collapsed" : "Expanded")
     }
 }

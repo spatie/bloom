@@ -60,6 +60,12 @@ struct ConversationSidebarRow: View {
             Button(app.ask.pinnedConversations.contains(chat.id) ? "Unpin" : "Pin to Top") {
                 Task { await app.ask.togglePin(chat.id) }
             }
+            let holdMark: OnHoldMarkAction = app.ask.conversationsOnHold.contains(chat.id)
+                ? .takeOffHold : .putOnHold
+            Button(holdMark.title) {
+                Task { await app.ask.setOnHold(chat.id, holdMark.onHold) }
+            }
+            .disabled(!WorkspaceOnHoldMark.isEnabled(holdMark, turnIsOpen: app.ask.isRunning(chat.id)))
             Menu("Colour") {
                 Button("None") { Task { await app.ask.setColour(nil, for: chat.id) } }
                 ForEach(WorkspaceColour.all) { colour in

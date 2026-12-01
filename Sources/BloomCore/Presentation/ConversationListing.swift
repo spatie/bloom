@@ -10,6 +10,22 @@ public enum ConversationListing {
         "conversation.colour.\(id.rawValue)"
     }
 
+    public static let onHoldPrefix = "conversation.onHold."
+
+    /// Set aside like a workspace on hold, and cleared the same way: by any message sent to it,
+    /// in `Store.enqueueDelivery`.
+    public static func onHoldKey(_ id: SessionID) -> String {
+        onHoldPrefix + id.rawValue
+    }
+
+    /// The rail's two runs: what is under Conversations, and what waits under On hold.
+    public static func split(
+        _ sessions: [Session], pinned: Set<SessionID>, onHold: Set<SessionID>
+    ) -> (listed: [Session], onHold: [Session]) {
+        let all = ordered(sessions, pinned: pinned)
+        return (all.filter { !onHold.contains($0.id) }, all.filter { onHold.contains($0.id) })
+    }
+
     /// A pin changes the group. Within each group, creation order stays stable while a turn runs.
     public static func ordered(_ sessions: [Session], pinned: Set<SessionID>) -> [Session] {
         sessions.sorted { left, right in

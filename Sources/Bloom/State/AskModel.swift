@@ -15,6 +15,7 @@ final class AskModel {
     private(set) var pinnedConversations: Set<SessionID> = []
     private(set) var unreadConversations: Set<SessionID> = []
     private(set) var conversationColours: [SessionID: String] = [:]
+    private(set) var conversationsOnHold: Set<SessionID> = []
     var closingID: SessionID?
     private unowned let app: AppModel
     private var isChanging = false
@@ -188,6 +189,7 @@ final class AskModel {
             ConversationPaneState.discardStoredLayout(for: id)
             pinnedConversations.remove(id)
             conversationColours[id] = nil
+            conversationsOnHold.remove(id)
             archiveRevision &+= 1
             if app.selection == .archivedConversation(id) { app.selection = .home }
             let owned = AskConversation.workspaceDirectory(besideDatabaseAt: store.path, id: id)
@@ -304,8 +306,46 @@ final class AskModel {
     /// The conversations the rail lists: everything but the blank ones. See `AskConversation.isBlank`.
     var listedSessions: [Session] { sessions.filter { !isBlank($0) } }
 
+    /// Every listed conversation, held or not, which is what Home counts and shows.
     var workspaceConversations: [Session] {
         ConversationListing.ordered(listedSessions, pinned: pinnedConversations)
+    }
+
+    /// The sidebar's Conversations section.
+    var railConversations: [Session] { railSplit.listed }
+
+    /// The sidebar's On hold section.
+    var heldConversations: [Session] { railSplit.onHold }
+
+    /// A conversation with an open turn is drawn with the others even while its stored mark is
+    /// still being cleared: a permission question asked under a folded On hold would wait unseen.
+    /// That is the window a message sent through the bridge leaves until its turn ends.
+    private var railSplit: (listed: [Session], onHold: [Session]) {
+        let held = conversationsOnHold.filter { !isRunning($0) && transcripts[$0]?.isAwaitingPermission != true }
+        return ConversationListing.split(listedSessions, pinned: pinnedConversations, onHold: held)
+    }
+
+    func setOnHold(_ id: SessionID, _ onHold: Bool) async {
+        guard let store = app.store else { return }
+        do {
+            try await store.setSetting(ConversationListing.onHoldKey(id), onHold ? "1" : nil)
+            if onHold {
+                conversationsOnHold.insert(id)
+            } else {
+                conversationsOnHold.remove(id)
+            }
+        } catch { report(error, title: "Could not change the hold") }
+    }
+
+    private func clearStoredHold(_ id: SessionID) async {
+        do {
+            try await app.store?.setSetting(ConversationListing.onHoldKey(id), nil)
+        } catch { report(error, title: "Could not change the hold") }
+    }
+
+    /// The store has already dropped the mark in `enqueueDelivery`; this keeps the rail in step.
+    func noteMessageSent(_ id: SessionID) {
+        conversationsOnHold.remove(id)
     }
 
     func togglePin(_ id: SessionID) async {
@@ -331,7 +371,7 @@ final class AskModel {
 
     func reorderConversations(from offsets: IndexSet, to destination: Int) async {
         guard let store = app.store else { return }
-        let before = workspaceConversations
+        let before = railConversations
         guard let after = ConversationListing.reordered(
             before, pinned: pinnedConversations, from: offsets, to: destination
         ) else {
@@ -357,6 +397,10 @@ final class AskModel {
         let colours = (try? await store.settings(prefix: "conversation.colour.")) ?? []
         conversationColours = Dictionary(uniqueKeysWithValues: colours.map {
             (SessionID(String($0.key.dropFirst("conversation.colour.".count))), $0.value)
+        })
+        let held = (try? await store.settings(prefix: ConversationListing.onHoldPrefix)) ?? []
+        conversationsOnHold = Set(held.filter { $0.value == "1" }.map {
+            SessionID(String($0.key.dropFirst(ConversationListing.onHoldPrefix.count)))
         })
     }
 
@@ -392,6 +436,12 @@ final class AskModel {
 
     func noteTurnFinished(_ id: SessionID, wasViewed: Bool) {
         guard sessions.contains(where: { $0.id == id }) else { return }
+        // A turn only runs after a delivery, which cleared the stored mark, including one an
+        // agent sent through the bridge. Cleared on disk again for a hold put on while that
+        // delivery was still queued.
+        if conversationsOnHold.remove(id) != nil {
+            Task { await clearStoredHold(id) }
+        }
         if wasViewed {
             unreadConversations.remove(id)
         } else {

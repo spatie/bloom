@@ -258,7 +258,7 @@ struct SidebarView: View {
                 .accessibilityAddTraits(.isHeader)
                 .selectionDisabled()
 
-                ForEach(app.ask.workspaceConversations, id: \.id) { chat in
+                ForEach(app.ask.railConversations, id: \.id) { chat in
                     ConversationSidebarRow(chat: chat)
                         .tag(SidebarSelection.conversation(chat.id))
                         .sidebarSelection(selectionStyle(for: .conversation(chat.id)))
@@ -274,7 +274,7 @@ struct SidebarView: View {
     /// a workspace on hold has left its project's order, and gets its place back when it returns.
     @ViewBuilder
     private var onHoldSection: some View {
-        let count = groups.reduce(0) { $0 + $1.onHold.count }
+        let count = onHoldCount
         if count > 0 {
             Section {
                 SidebarOnHoldHeader(count: count, isFolded: isOnHoldFolded) {
@@ -289,9 +289,24 @@ struct SidebarView: View {
                             workspaceRow(workspace, projectName: group.repo.name)
                         }
                     }
+                    ForEach(heldConversations, id: \.id) { chat in
+                        ConversationSidebarRow(chat: chat)
+                            .tag(SidebarSelection.conversation(chat.id))
+                            .sidebarSelection(selectionStyle(for: .conversation(chat.id)))
+                            .moveDisabled(true)
+                    }
                 }
             }
         }
+    }
+
+    /// Only under the All filter, like the Conversations section they were taken from.
+    private var heldConversations: [Session] {
+        filter == .all ? app.ask.heldConversations : []
+    }
+
+    private var onHoldCount: Int {
+        groups.reduce(0) { $0 + $1.onHold.count } + heldConversations.count
     }
 
     private func sectionHeader(for section: SidebarTopSection, title: String) -> some View {
@@ -489,7 +504,7 @@ struct SidebarView: View {
         .background {
             SidebarOnHoldGap(
                 gap: onHoldRoom.gap,
-                isShown: groups.contains { !$0.onHold.isEmpty },
+                isShown: onHoldCount > 0,
                 isFolded: isOnHoldFolded
             ) { onHoldRoom = $0 }
             .allowsHitTesting(false)
@@ -685,7 +700,7 @@ struct SidebarView: View {
     }
 
     private var conversationIdentities: Set<SessionID> {
-        Set(app.ask.workspaceConversations.map(\.id))
+        Set(app.ask.railConversations.map(\.id))
     }
 
     /// Hidden projects still on screen, whose headers dim when "Show hidden projects" is on.
