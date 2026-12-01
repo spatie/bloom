@@ -20,10 +20,10 @@ public struct BloomNotice: Identifiable, Equatable, Sendable {
         /// It stays until the user takes it away.
         ///
         /// For a notice that reports something the user may have to act on later, where reading it
-        /// once is not the same as being done with it. There is exactly one today, and the test on
-        /// whether a new notice belongs here is whether the user could still need the words in it
-        /// after they have looked away: a path they have to go and look at qualifies, a sentence
-        /// about what just happened does not.
+        /// once is not the same as being done with it. The test on whether a new notice belongs
+        /// here is whether the user could still need the words in it after they have looked away:
+        /// a path they have to go and look at qualifies, and so does an archive an agent announced
+        /// that did not happen; a sentence about what just happened does not.
         case untilDismissed
     }
 

@@ -411,6 +411,24 @@ struct WorkspaceArchiveToolTests {
         #expect(result.text.contains("offer an archive confirmation"))
     }
 
+    @Test("a workspace's own archive offers review unless it is turned off", arguments: [nil, false] as [Bool?])
+    func ownReviewDefaultsOn(_ explicit: Bool?) async throws {
+        let (store, workspace) = try await fixture()
+        var session = Session(workspaceID: workspace.id, title: "Asking")
+        session.state = .running
+        session = try await store.upsert(session)
+        let calls = ArchiveCalls()
+        let tool = WorkspaceArchiveTool { order in
+            await calls.record(order)
+            return .requested
+        }
+        let identity = BridgeIdentity(sessionID: session.id, workspaceID: workspace.id, role: .workspace)
+        let arguments: [String: JSONValue] = explicit.map { ["review": .bool($0)] } ?? [:]
+        _ = await tool.call(request(arguments), as: identity, store: store)
+
+        #expect(await calls.orders.map(\.review) == [explicit ?? true])
+    }
+
     @Test("review cannot name another workspace or bypass activity checks", arguments: [true, false])
     func reviewKeepsSafetyChecks(_ queued: Bool) async throws {
         let (store, mine) = try await fixture()
