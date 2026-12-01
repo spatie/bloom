@@ -19,11 +19,16 @@ public enum ConversationListing {
     }
 
     /// The rail's two runs: what is under Conversations, and what waits under On hold.
+    ///
+    /// A conversation with an open turn stays with the others even while its mark is still
+    /// stored: a permission question asked under a folded On hold would wait there unseen. That
+    /// is the window a message sent through the bridge leaves until its turn ends.
     public static func split(
-        _ sessions: [Session], pinned: Set<SessionID>, onHold: Set<SessionID>
+        _ sessions: [Session], pinned: Set<SessionID>, onHold: Set<SessionID>, active: Set<SessionID>
     ) -> (listed: [Session], onHold: [Session]) {
+        let held = onHold.subtracting(active)
         let all = ordered(sessions, pinned: pinned)
-        return (all.filter { !onHold.contains($0.id) }, all.filter { onHold.contains($0.id) })
+        return (all.filter { !held.contains($0.id) }, all.filter { held.contains($0.id) })
     }
 
     /// A pin changes the group. Within each group, creation order stays stable while a turn runs.

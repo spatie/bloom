@@ -317,12 +317,11 @@ final class AskModel {
     /// The sidebar's On hold section.
     var heldConversations: [Session] { railSplit.onHold }
 
-    /// A conversation with an open turn is drawn with the others even while its stored mark is
-    /// still being cleared: a permission question asked under a folded On hold would wait unseen.
-    /// That is the window a message sent through the bridge leaves until its turn ends.
     private var railSplit: (listed: [Session], onHold: [Session]) {
-        let held = conversationsOnHold.filter { !isRunning($0) && transcripts[$0]?.isAwaitingPermission != true }
-        return ConversationListing.split(listedSessions, pinned: pinnedConversations, onHold: held)
+        let active = conversationsOnHold.filter { isRunning($0) || transcripts[$0]?.isAwaitingPermission == true }
+        return ConversationListing.split(
+            listedSessions, pinned: pinnedConversations, onHold: conversationsOnHold, active: active
+        )
     }
 
     func setOnHold(_ id: SessionID, _ onHold: Bool) async {
