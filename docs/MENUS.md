@@ -94,7 +94,7 @@ contribute for free.
 | --- | --- | --- |
 | Rename | | a workspace is the subject |
 | Pin / Unpin | | a live workspace is the subject |
-| Put on Hold / Take Off Hold | `⇧⌘O` | a live workspace is the subject, with no turn open to put it on hold |
+| Put on Hold / Take Off Hold | `⇧⌘O` | a live workspace is the subject, with no turn open to put it on hold. Holding releases its idle agent processes |
 | Mark as Unread / Mark as Read | | a live workspace is the subject |
 | Colour > None and ten colours | | a live workspace is the subject |
 | Archive Workspace | `⇧⌘⌫` | a live workspace is the subject |
