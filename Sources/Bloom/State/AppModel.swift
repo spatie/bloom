@@ -1023,12 +1023,8 @@ final class AppModel {
             )
             guard !Task.isCancelled,
                   let current = try? await store.agentAccountProfiles() else { return }
-            let byID = Dictionary(uniqueKeysWithValues: readings.map { ($0.id, $0) })
-            self?.profileUsage = current.compactMap { profile in
-                guard var reading = byID[profile.id] else { return nil }
-                reading.profile = profile
-                return reading
-            }
+            guard let self else { return }
+            profileUsage = ProfileUsage.applying(readings, to: current, over: profileUsage)
         }
     }
 

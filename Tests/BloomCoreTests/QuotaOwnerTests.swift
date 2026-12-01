@@ -67,6 +67,27 @@ struct QuotaOwnerTests {
         #expect(ProfileUsage.recording([], for: other.id, in: [other]) == [other])
     }
 
+    /// A failed ask hands back the copy taken before the poll went out. A "spent" heard from a
+    /// turn meanwhile must survive it, or a waiting resume never sees the wall.
+    @Test func aPollAppliedLaterKeepsAReportHeardWhileItWasOut() throws {
+        let before = session(.fraction(0.26), resetsAt: profileReset, observedAt: ownerNow)
+        let spent = session(.fraction(1), resetsAt: profileReset, observedAt: ownerNow + 30)
+        let staleCopy = [ProfileUsage(profile: team, quotas: [before])]
+        let held = ProfileUsage.recording([spent], for: team.id, in: staleCopy)
+        let renamed = AgentAccountProfile(id: team.id, kind: .claudeCode, name: "Team (renamed)")
+
+        let applied = ProfileUsage.applying(staleCopy, to: [renamed], over: held)
+        let reading = try #require(applied.first)
+        #expect(reading.profile.name == "Team (renamed)")
+        #expect(reading.quotas.first?.measure == .fraction(1))
+
+        let fresher = [ProfileUsage(profile: team, quotas: [
+            session(.fraction(0.4), resetsAt: profileReset, observedAt: ownerNow + 60),
+        ])]
+        #expect(ProfileUsage.applying(fresher, to: [team], over: held).first?.quotas.first?.measure == .fraction(0.4))
+        #expect(ProfileUsage.applying(fresher, to: [], over: held).isEmpty)
+    }
+
     /// A resume waiting on a login nobody has polled must keep checking, never see an allowance.
     @Test func anUnpolledProfileHasNoWindows() {
         let systemRow = session(.fraction(0.1), resetsAt: systemReset, observedAt: ownerNow)

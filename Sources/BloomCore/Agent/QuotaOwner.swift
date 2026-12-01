@@ -50,4 +50,25 @@ extension ProfileUsage {
             return updated
         }
     }
+
+    /// A finished profile poll, applied over what is held now, in the order of `profiles`.
+    ///
+    /// The poll started from a copy taken before it went out. A turn's report recorded meanwhile
+    /// would be overwritten, and a failed ask hands back that older copy, so a "spent" heard
+    /// during the ask vanished and a waiting resume could not see it. Folding the poll over the
+    /// current windows keeps whichever reading is newer, by `QuotaMerge`'s rule.
+    public static func applying(
+        _ readings: [ProfileUsage],
+        to profiles: [AgentAccountProfile],
+        over current: [ProfileUsage]
+    ) -> [ProfileUsage] {
+        let polled = Dictionary(readings.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let held = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        return profiles.compactMap { profile in
+            guard var reading = polled[profile.id] else { return nil }
+            reading.profile = profile
+            reading.quotas = QuotaMerge.merged(held[profile.id]?.quotas ?? [], with: reading.quotas)
+            return reading
+        }
+    }
 }
