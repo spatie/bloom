@@ -33,7 +33,7 @@ extension AppModel {
         let tabs = WorkspaceTabsStore.shared
         var opened: CenterTab?
 
-        NewPane.open(.terminal, in: model, title: order.title) { content in
+        NewPane.open(.terminal, in: model, title: order.title, openedByAgent: true) { content in
             guard case .tool(let id) = content,
                   let tab = CenterTabStore.shared.tabs(for: workspaceID).first(where: { $0.id == id })
             else { return }

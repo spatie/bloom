@@ -889,9 +889,13 @@ agent would like to use Bloom". None of that is true of the tools the agent brin
 `Write` and `Edit` reach outside anything Bloom knows about, and nothing here touches them.
 
 The four pane tools are on the list because each adds or changes something the reader can see and
-undo, in the workspace whose agent is asking and nowhere else. `pane_close` refuses the two cases
-that would cost anything: it will not empty the centre column, and it cannot close the review or
-the notes, which hold the reader's own work.
+undo, in the workspace whose agent is asking and nowhere else. `pane_close` is the one that can
+cost something: closing a browser or a terminal unloads its page or stops its shell, as the
+strip's own close button does, so it does that only to the ones an agent opened through the
+bridge (`CenterTab.openedByAgent`). One the person opened only leaves a split. It will not close
+the workspace's last pane, it cannot close the review or the notes, which hold the reader's own
+work, and a chat goes through `chat_close`'s checks (not a running chat, not the last one) and
+lands in Recently Closed.
 
 `workspace_rename` is on it, and it is the entry that had to be argued against the quick prompt
 paragraph below rather than against the pane one above, because it overwrites something and keeps

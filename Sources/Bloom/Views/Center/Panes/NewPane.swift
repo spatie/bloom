@@ -41,6 +41,7 @@ enum NewPane {
         url: String = "",
         title: String? = nil,
         directory: String = "",
+        openedByAgent: Bool = false,
         place: @escaping @MainActor (PaneContent) -> Void
     ) {
         switch kind {
@@ -55,13 +56,14 @@ enum NewPane {
         case .terminal:
             let tab = CenterTabStore.shared.add(
                 kind: .terminal, workspaceID: model.workspace.id, title: title,
-                directory: directory
+                directory: directory, openedByAgent: openedByAgent
             )
             place(.tool(tab.id))
 
         case .browser:
             let tab = CenterTabStore.shared.add(
-                kind: .browser, workspaceID: model.workspace.id, url: url, title: title
+                kind: .browser, workspaceID: model.workspace.id, url: url, title: title,
+                openedByAgent: openedByAgent
             )
             place(.tool(tab.id))
         }
