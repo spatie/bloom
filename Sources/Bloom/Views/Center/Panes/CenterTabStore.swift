@@ -143,7 +143,8 @@ final class CenterTabStore {
     @discardableResult
     func add(
         kind: CenterTab.Kind, workspaceID: WorkspaceID, url: String = "", title: String? = nil,
-        directory: String = "", agentSessionID: SessionID? = nil, runScriptID: String? = nil
+        directory: String = "", agentSessionID: SessionID? = nil, runScriptID: String? = nil,
+        openedByAgent: Bool = false
     ) -> CenterTab {
         var tabs = tabs(for: workspaceID)
         let tab = CenterTab(
@@ -154,7 +155,8 @@ final class CenterTabStore {
             isNamed: title != nil,
             directory: directory,
             agentSessionID: agentSessionID,
-            runScriptID: runScriptID
+            runScriptID: runScriptID,
+            openedByAgent: openedByAgent
         )
         tabs.append(tab)
         apply(tabs, to: workspaceID)

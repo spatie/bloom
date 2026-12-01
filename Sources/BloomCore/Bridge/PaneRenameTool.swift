@@ -42,9 +42,8 @@ public struct PaneRenameOrder: Sendable, Equatable {
 /// and a name is undone by typing over it. Nothing is destroyed and nothing is hidden, which is
 /// why it is on `BridgeToolApproval.selfApproved` beside the other three.
 ///
-/// It takes a kind rather than a pane id for the reason `pane_close` does: a model naming
-/// `browser` is describing something it can see the effect of, and a model handed pane ids would
-/// be renaming things by a number it guessed.
+/// It takes a kind rather than a pane id: a model naming `browser` is describing something it can
+/// see the effect of, and a model handed pane ids would be renaming things by a string it guessed.
 public struct PaneRenameTool: BridgeToolHandling {
     private let rename: PaneRenaming
 
