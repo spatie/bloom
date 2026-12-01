@@ -66,7 +66,7 @@ public typealias WorkspaceArchiving = @Sendable (WorkspaceArchiveOrder) async ->
 /// is why `AppModel.performArchive` stops the agents first, and stopping the agent that is waiting
 /// on this tool call means killing the turn that made it. So the call is booked and the tool says
 /// so: the safety check runs again once that turn has ended, with nothing excused, and the archive
-/// runs then, or offers a confirmation if review was requested and files block it. The answer
+/// runs then, or offers a confirmation if files block it, unless the call turned review off. The answer
 /// says "requested" because a model that reads it as done tells the owner something that has not
 /// happened yet, and because there is nothing left for it to say afterwards: whatever it was keeping back is keeping back for ever.
 ///
@@ -121,7 +121,8 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
             check refuses the call by default. Pass 'review': true to offer Bloom's normal archive \
             confirmation when files or a failed safety check block it. The owner sees what would \
             be removed and must confirm in Bloom. This does not bypass running agents or queued \
-            messages. For your own workspace, review happens only after your turn ends. \
+            messages. For your own workspace, review happens only after your turn ends, and it is \
+            on unless you pass 'review': false. \
             A result awaiting confirmation is not an archive: stop and let the owner answer before \
             requesting another review. There is no force option and no way to delete the branch. \
             Do not discard files just to make this tool succeed. An already archived workspace is a no-op.
@@ -142,7 +143,8 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
                     "type": .string("boolean"),
                     "description": .string(
                         "Offer an archive confirmation in Bloom if safety checks block the archive. "
-                            + "A blocked archive removes nothing until the owner confirms. Defaults to false."
+                            + "A blocked archive removes nothing until the owner confirms. Defaults to "
+                            + "true when archiving your own workspace and false otherwise."
                     ),
                 ]),
             ]),
@@ -169,13 +171,16 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
             return .failure(objection)
         }
 
-        switch await archive(WorkspaceArchiveOrder(
-            workspace: workspace, afterTurnOf: asking, review: request.param("review")?.boolValue == true
-        )) {
+        // On by default for an agent's own workspace. The owner asked for it to go, then the turn
+        // ended and the agent is gone: a refusal there was a corner banner reporting an archive
+        // that would not happen, with no way to say "go ahead" short of archiving by hand. Nothing
+        // is lost either way, because the confirmation is the owner's to answer.
+        let review = request.param("review")?.boolValue ?? (asking != nil)
+        switch await archive(WorkspaceArchiveOrder(workspace: workspace, afterTurnOf: asking, review: review)) {
         case .archived:
             return BridgeToolResult(text: "Archived '\(workspace.name)'. Its branch, notes and chat history were kept.")
         case .requested:
-            let reviewNote = request.param("review")?.boolValue == true
+            let reviewNote = review
                 ? " If files block it, Bloom will offer an archive confirmation for the owner to answer."
                 : ""
             return BridgeToolResult(text: """
@@ -189,7 +194,7 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
             return BridgeToolResult(text: "Archiving '\(workspace.name)' is awaiting confirmation in Bloom. "
                 + "Nothing has been removed. \(reason) Answer the confirmation before requesting another review.")
         case .refused(let reason):
-            let nextStep = request.param("review")?.boolValue == true ? ""
+            let nextStep = review ? ""
                 : " To review files that block the archive, retry with 'review': true. "
                     + "A blocked archive removes nothing until the owner confirms in Bloom."
             return .failure("The archive request was refused. \(reason)\(nextStep)")
