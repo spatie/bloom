@@ -315,8 +315,15 @@ struct AgentQuestionCard: View {
                     .disabled(!isOpen)
                     // Focus moves here when the row appears, but only when it was this drawing of the
                     // card that asked for it. See `openedOther`.
+                    //
+                    // One turn late, because a click on the word Other lands in its text view,
+                    // which takes the keyboard and then leaves the window with the row it was in.
+                    // Focus set in the same turn was lost to that departure, the window was left
+                    // holding the keyboard, and the first key typed went to the composer through
+                    // `TypeToComposer`. `QuestionFocusProbe` is that click.
                     .task {
                         guard openedOther.contains(question.id) else { return }
+                        await Task.yield()
                         otherFocus = question.id
                     }
                     // Return sends, because the field is the last thing anybody touches before the
