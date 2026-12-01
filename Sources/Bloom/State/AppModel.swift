@@ -952,6 +952,21 @@ final class AppModel {
         }
     }
 
+    /// A turn's report, written to the login that ran the turn. See `QuotaOwner`.
+    func recordQuotas(_ reported: [AgentQuota], owner: QuotaOwner) async {
+        switch owner {
+        case .system:
+            await recordQuotas(reported)
+        case .profile(let id):
+            let updated = ProfileUsage.recording(reported, for: id, in: profileUsage)
+            if updated != profileUsage { profileUsage = updated }
+        }
+    }
+
+    func quotas(for owner: QuotaOwner) -> [AgentQuota] {
+        owner.quotas(system: quotas, profiles: profileUsage)
+    }
+
     func reloadQuotas() async {
         guard let store else { return }
         let loaded = (try? await store.quotas()) ?? []
