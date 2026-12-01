@@ -831,7 +831,6 @@ final class TranscriptModel {
         // Ask Bloom is the only transcript with no workspace, and the only one named this way.
         if workspace == nil {
             let id = session.id
-            app.ask.noteMessageSent(id)
             Task { await app.ask.nameFromFirstMessage(id, prompt: body) }
         }
         messageArrivals.sent(delivery.id)
@@ -850,6 +849,7 @@ final class TranscriptModel {
 
         do {
             _ = try await store.enqueueDelivery(delivery, clearingDraftMatching: submittedDraft, sourcePlan: sourcePlan)
+            if workspace == nil { app.ask.noteMessageSent(session.id) }
         } catch {
             // The bubble was drawn on the promise that this would be queued. It was not, so the
             // promise is taken back rather than left on screen next to a message that is never

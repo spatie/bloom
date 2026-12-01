@@ -38,6 +38,20 @@ struct WorkspaceOnHoldTests {
         #expect(try await store.workspace(id: other.id)?.onHold == true)
     }
 
+    @Test("a message that cannot be queued leaves its workspace on hold")
+    func aRefusedMessageKeepsTheHold() async throws {
+        let store = try makeTestStore("on-hold")
+        let (held, session) = try await seed(store, name: "held")
+        let first = try await store.enqueueDelivery(Delivery(targetSessionID: session.id, body: "first"))
+        try await store.update(workspaceID: held.id) { $0.onHold = true }
+
+        await #expect(throws: (any Error).self) {
+            try await store.enqueueDelivery(Delivery(id: first.id, targetSessionID: session.id, body: "again"))
+        }
+
+        #expect(try await store.workspace(id: held.id)?.onHold == true)
+    }
+
     @Test("a message takes its own project-free conversation off hold and no other")
     func aMessageTakesItsConversationOffHold() async throws {
         let store = try makeTestStore("on-hold")

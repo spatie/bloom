@@ -138,7 +138,11 @@ final class SidebarOnHoldGapView: NSView {
 
     private func report(_ room: SidebarOnHoldRoom) {
         defer { reported = room }
-        let moved = abs(room.gap - gap) > Self.tolerance || abs(room.rowHeight - reported.rowHeight) > Self.tolerance
+        // `free` too, not only the gap drawn from it: while the list overflows the gap stays at
+        // zero, and a fold computed from a stale `free` would open the wrong gap.
+        let moved = abs(room.gap - gap) > Self.tolerance
+            || abs(room.free - reported.free) > Self.tolerance
+            || abs(room.rowHeight - reported.rowHeight) > Self.tolerance
         guard moved else { return }
         onChange?(room)
     }
