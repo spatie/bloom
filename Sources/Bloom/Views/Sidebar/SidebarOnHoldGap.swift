@@ -107,6 +107,10 @@ final class SidebarOnHoldGapView: NSView {
 
         let visible = Self.visibleHeight(of: scroll)
         lastVisible = visible
+        // Sized to its rows first. After a hold the rows move a turn before the table's frame
+        // follows, and a padding read across that gap was kept for good: measured at 16 points
+        // rather than 10, which held On hold six points higher on every measure after.
+        table.tile()
         let last = table.rect(ofRow: table.numberOfRows - 1)
         if table.frame.height > visible + Self.tolerance { bottomPadding = max(0, table.frame.height - last.maxY) }
         // The gap is inside the heading's row, so it is taken back out to get the content's own height.
