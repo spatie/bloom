@@ -135,3 +135,18 @@ public struct SlashCommandDraft: Equatable, Sendable {
                 || character == "-" || character == "_" || character == "." || character == ":")
     }
 }
+
+extension String {
+    /// The draft without the `/command` it leads with. Writing it keeps the command.
+    ///
+    /// A property rather than a pair of functions so a view can project a binding through it. See
+    /// `ComposerPrompt.promptBody` for why that matters.
+    public var slashCommandBody: String {
+        get { SlashCommandDraft.parse(self).body }
+        set {
+            var draft = SlashCommandDraft.parse(self)
+            draft.body = newValue
+            self = draft.text
+        }
+    }
+}

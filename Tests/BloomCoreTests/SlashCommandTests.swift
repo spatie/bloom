@@ -702,6 +702,19 @@ struct SlashCommandDraftTests {
         #expect(SlashCommandDraft.parse(draft.text) == draft)
     }
 
+    @Test("the body written through the draft keeps the command, and a draft without one gains none")
+    func writingTheBodyThroughTheDraft() {
+        var chipped = "/review one two"
+        #expect(chipped.slashCommandBody == "one two")
+        chipped.slashCommandBody = "one atwo"
+        #expect(chipped == "/review one atwo")
+
+        var plain = "one two"
+        #expect(plain.slashCommandBody == "one two")
+        plain.slashCommandBody = "one atwo"
+        #expect(plain == "one atwo")
+    }
+
     @Test("picking a command writes a draft that reads back as that command")
     func pickingWritesAChip() {
         for name in ["review", "review-pr", "superpowers:requesting-code-review", "code_review.v2"] {

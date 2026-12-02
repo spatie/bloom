@@ -56,6 +56,11 @@ struct ComposerDropContainer<Content: View>: NSViewControllerRepresentable {
 /// So the root is now one concrete type that is set once, with no `AnyView` above the content,
 /// and the content and environment reach it as observed values, the way `TranscriptCellRoot`
 /// gives a transcript cell one root type for the same reason.
+///
+/// **The hosting view can update once with the old content before it sees the new one.** A binding
+/// handed into the content therefore has to be a projection such as `$text`, which is read afresh
+/// on that pass, and not one built from closures over a view's values. See
+/// `ComposerPrompt.promptBody` for the caret that jumped in 1.42.0.
 @MainActor
 @Observable
 final class ComposerDropRootModel<Content: View> {

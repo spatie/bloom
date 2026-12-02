@@ -408,15 +408,15 @@ struct ComposerPrompt<Footer: View>: View {
     /// What the editor is actually editing: everything except the leading `/command`, which is
     /// drawn as a chip above instead. Writes go back through the split, so the literal text keeps
     /// its command however the prompt under it is edited.
-    private var promptBody: Binding<String> {
-        Binding {
-            SlashCommandDraft.parse(text).body
-        } set: { edited in
-            var draft = SlashCommandDraft.parse(text)
-            draft.body = edited
-            text = draft.text
-        }
-    }
+    ///
+    /// **A projection of `$text`, never a `Binding` built from closures.** The hosting view in
+    /// `ComposerDropContainer` can update once with the content it already had before the new
+    /// content reaches it. `$caret` is read afresh on that pass, and a closure over `text` answers
+    /// with the value from the pass that made it. In 1.42.0 the editor therefore saw the new caret
+    /// beside the old text, wrote the old text back over the character just typed, and that moved
+    /// the caret to the end of the draft. A projection is read afresh too, so the two agree.
+    /// `ComposerInputProbe` types and pastes in the middle of a draft to hold this.
+    private var promptBody: Binding<String> { $text.slashCommandBody }
 
     /// What the text alone asks for, before Escape gets a say.
     ///
