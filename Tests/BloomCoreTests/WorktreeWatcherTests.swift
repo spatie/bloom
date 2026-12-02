@@ -33,6 +33,21 @@ struct WorktreeWatcherTests {
         #expect(WorktreeWatcher.roots(of: ["/a/beta/x.txt"], in: roots) == ["/a/beta"])
     }
 
+    /// `watch` compares this list to decide whether to rebuild its stream, so an order that moved
+    /// between two calls with the same roots rebuilt the stream for nothing.
+    @Test("the same roots give the same list whatever order they come in")
+    func orderIsTotal() {
+        let roots = ["/w/alpha/one", "/w/betaa/one", "/w/gamma/one", "/w/a", "/w/deltaa/two"]
+        let expected = WorktreeWatcher.ordered(roots)
+        for shift in roots.indices {
+            let rotated = Array(roots[shift...] + roots[..<shift])
+            let reordered = WorktreeWatcher.ordered(rotated.reversed())
+            #expect(WorktreeWatcher.ordered(rotated) == expected)
+            #expect(reordered == expected)
+        }
+        #expect(expected.first == "/w/deltaa/two")
+    }
+
     @Test("a worktree nested inside another checkout is reported as itself")
     func attributesTheNestedWorktree() {
         let roots = WorktreeWatcher.ordered(["/a/repo", "/a/repo/nested"])

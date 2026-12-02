@@ -267,9 +267,18 @@ public final class WorktreeWatcher: Sendable {
         return changed
     }
 
-    /// The roots as they are compared: standardised, deduplicated, and longest first.
+    /// The roots as they are compared: standardised, deduplicated, longest first, and in one order
+    /// whatever order they came in.
+    ///
+    /// **Longest first alone was not an order.** Two worktrees whose paths were the same length
+    /// kept the order a `Set` happened to give them, which moves from call to call, so `watch`
+    /// read an unchanged list as a new one and rebuilt the stream on almost every reload of the
+    /// store. Starting a stream waits on `fseventsd`, and in the owner's Bloom that held the main
+    /// thread for up to four and a half seconds at a time, twenty seconds in twenty minutes.
     public static func ordered(_ roots: [String]) -> [String] {
-        Array(Set(roots.map(standardise))).sorted { $0.count > $1.count }
+        Array(Set(roots.map(standardise))).sorted { left, right in
+            left.count == right.count ? left < right : left.count > right.count
+        }
     }
 
     /// A path with every symlink resolved, which is the spelling FSEvents reports in.
