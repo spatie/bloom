@@ -32,6 +32,11 @@ struct OnHoldOrderTests {
         let first = Held(name: "Bravo", heldAt: same)
         let second = Held(name: "Alpha", heldAt: same)
         #expect(names(.recent, [first, second]) == ["Alpha", "Bravo"])
+
+        let earlier = Held(name: "Same", heldAt: Date(timeIntervalSince1970: 10))
+        let later = Held(name: "Same", heldAt: Date(timeIntervalSince1970: 20))
+        let sorted = OnHoldOrder.name.sorted([earlier, later], name: \.name, heldAt: \.heldAt)
+        #expect(sorted.map(\.heldAt) == [later.heldAt, earlier.heldAt])
     }
 
     @Test func anUnknownStoredValueIsTheDefault() {
