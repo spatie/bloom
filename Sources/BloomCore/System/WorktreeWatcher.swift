@@ -49,12 +49,9 @@ public final class WorktreeWatcher: Sendable {
     /// in the same tick either way.
     public static let latency: TimeInterval = 1
 
-    private struct Watched {
-        var stream: FSEventStreamRef?
-        /// The roots as the caller spelled them, which is what a change is reported back as and
-        /// what a second call is compared against.
-        var given: [String] = []
-        /// The same roots with every symlink resolved, longest first so that a nested worktree is
+    /// What an event is read against: built for one list of roots and replaced with its stream.
+    private struct Routing {
+        /// The roots with every symlink resolved, longest first so that a nested worktree is
         /// matched before the checkout it sits inside. FSEvents answers with the real path
         /// whatever it was handed, so this is the spelling an event can be compared with.
         var matching: [String] = []
@@ -63,18 +60,44 @@ public final class WorktreeWatcher: Sendable {
         var metadata: [String: Set<String>] = [:]
     }
 
-    private let watched = Mutex(Watched())
-    private let queue = DispatchQueue(label: "be.spatie.bloom.worktree-watcher", qos: .utility)
+    /// Unchecked because a stream ref is not `Sendable`: it is only started, swapped and torn
+    /// down on `queue`, and in `deinit` once nothing else can reach it.
+    private struct Stream: @unchecked Sendable {
+        let ref: FSEventStreamRef
+    }
 
-    public init(onFilesChanged: (@Sendable ([(path: String, type: Int)]) -> Void)? = nil,
-                onChange: @escaping @Sendable (Set<String>) -> Void) {
+    private struct Watched {
+        /// The roots the latest call asked for, as the caller spelled them, which is what a change
+        /// is reported back as and what a second call is compared against.
+        var given: [String] = []
+        /// The roots the running stream was built for, which catches up with `given` on `queue`.
+        var installed: [String] = []
+        var stream: Stream?
+        var routing = Routing()
+    }
+
+    private let watched = Mutex(Watched())
+    private let queue: DispatchQueue
+
+    public convenience init(onFilesChanged: (@Sendable ([(path: String, type: Int)]) -> Void)? = nil,
+                            onChange: @escaping @Sendable (Set<String>) -> Void) {
+        let queue = DispatchQueue(label: "be.spatie.bloom.worktree-watcher", qos: .utility)
+        self.init(queue: queue, onFilesChanged: onFilesChanged, onChange: onChange)
+    }
+
+    /// The queue is a parameter so a test can hold it and see what `watch` does before it runs.
+    init(queue: DispatchQueue,
+         onFilesChanged: (@Sendable ([(path: String, type: Int)]) -> Void)? = nil,
+         onChange: @escaping @Sendable (Set<String>) -> Void) {
+        self.queue = queue
         self.onChange = onChange
         self.onFilesChanged = onFilesChanged
     }
 
     deinit {
-        // Not `stop()`, which takes the lock: nothing else can hold a reference by the time this
-        // runs, and the stream still has to be released or the kernel subscription outlives us.
+        // Not `stop()`, which queues the teardown on a block that would need this object alive.
+        // Nothing else can hold a reference by the time this runs, and the stream still has to be
+        // released or the kernel subscription outlives us.
         watched.withLock { state in
             Self.tearDown(state.stream)
             state.stream = nil
@@ -87,37 +110,70 @@ public final class WorktreeWatcher: Sendable {
     /// and the list changes only when a workspace is created, archived or restored. A call that
     /// names the same roots as last time does nothing at all, which is what makes it safe to call
     /// from the same place the workspace list is published from.
+    ///
+    /// **Only the decision is taken here; the stream is rebuilt on `queue`.** Starting one waits
+    /// on `fseventsd`, and the caller is `AppModel.reload` on the main thread, which that held for
+    /// up to four and a half seconds each time a workspace was created, archived or restored.
     public func watch(roots: [String]) {
         let wanted = Self.ordered(roots)
-        watched.withLock { state in
-            guard state.given != wanted else { return }
-            Self.tearDown(state.stream)
+        let moved = watched.withLock { state in
+            guard state.given != wanted else { return false }
             state.given = wanted
-            var origins: [String: String] = [:]
-            for root in wanted { origins[Self.resolve(root)] = root }
-            state.origins = origins
-            state.matching = Self.ordered(Array(origins.keys))
-            state.metadata = Self.metadataRoots(for: wanted)
-            state.stream = wanted.isEmpty ? nil : makeStream(for: Array(Set(wanted + Array(state.metadata.keys))))
+            return true
         }
+        guard moved else { return }
+        queue.async { self.catchUp() }
     }
 
-    /// Stops watching, permanently. Called when the app is going away; `watch(roots: [])` is the
-    /// way to stop watching and carry on.
+    /// Stops watching. The stream is torn down on `queue`, so a batch FSEvents has already
+    /// delivered may still be reported after this returns.
     public func stop() {
-        watched.withLock { state in
-            Self.tearDown(state.stream)
+        watch(roots: [])
+    }
+
+    /// The roots the running stream watches, which lags `watch` until `queue` has caught up.
+    var watchedRoots: [String] {
+        watched.withLock { $0.installed }
+    }
+
+    /// Brings the stream in line with the latest list. Runs on `queue`, so it never overlaps an
+    /// event or another rebuild, and it reads `given` when it runs rather than when it was queued:
+    /// several calls in a row cost one stream, and the newest list is always the one started.
+    ///
+    /// The lock is never held across the start, or `watch` on the main thread would wait on it.
+    private func catchUp() {
+        let taken = watched.withLock { state -> (wanted: [String], old: Stream?)? in
+            guard state.installed != state.given else { return nil }
+            let old = state.stream
             state.stream = nil
-            state.given = []
-            state.matching = []
-            state.origins = [:]
-            state.metadata = [:]
+            state.installed = []
+            state.routing = Routing()
+            return (state.given, old)
         }
+        guard let taken else { return }
+        Self.tearDown(taken.old)
+        let wanted = taken.wanted
+
+        var routing = Routing()
+        for root in wanted { routing.origins[Self.resolve(root)] = root }
+        routing.matching = Self.ordered(Array(routing.origins.keys))
+        routing.metadata = Self.metadataRoots(for: wanted)
+        let stream = wanted.isEmpty ? nil : makeStream(for: Array(Set(wanted + Array(routing.metadata.keys))))
+
+        // A list that moved while this one was starting has a rebuild queued behind this one.
+        let current = watched.withLock { state in
+            guard state.given == wanted else { return false }
+            state.stream = stream
+            state.installed = wanted
+            state.routing = routing
+            return true
+        }
+        if !current { Self.tearDown(stream) }
     }
 
     // MARK: - The stream
 
-    private func makeStream(for roots: [String]) -> FSEventStreamRef? {
+    private func makeStream(for roots: [String]) -> Stream? {
         var context = FSEventStreamContext(
             version: 0,
             info: Unmanaged.passUnretained(self).toOpaque(),
@@ -138,12 +194,12 @@ public final class WorktreeWatcher: Sendable {
         let fileFlags = onFilesChanged == nil ? UInt32(0) : UInt32(kFSEventStreamCreateFlagFileEvents)
         guard let stream = FSEventStreamCreate(
             kCFAllocatorDefault,
-            { _, info, count, paths, eventFlags, _ in
+            { stream, info, count, paths, eventFlags, _ in
                 guard let info, count > 0 else { return }
                 let watcher = Unmanaged<WorktreeWatcher>.fromOpaque(info).takeUnretainedValue()
                 let changed = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
-                watcher.report(changed)
-                watcher.reportFiles(changed, flags: Array(UnsafeBufferPointer(start: eventFlags, count: count)))
+                let flags = Array(UnsafeBufferPointer(start: eventFlags, count: count))
+                watcher.deliver(changed, flags: flags, from: stream)
             },
             &context,
             roots as CFArray,
@@ -158,14 +214,26 @@ public final class WorktreeWatcher: Sendable {
             FSEventStreamRelease(stream)
             return nil
         }
-        return stream
+        return Stream(ref: stream)
     }
 
-    private static func tearDown(_ stream: FSEventStreamRef?) {
-        guard let stream else { return }
+    private static func tearDown(_ stream: Stream?) {
+        guard let stream = stream?.ref else { return }
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
         FSEventStreamRelease(stream)
+    }
+
+    /// One batch of events, read against the tables of the stream it came from. A batch from a
+    /// stream that has since been replaced is dropped rather than routed with the new tables.
+    private func deliver(_ paths: [String], flags: [FSEventStreamEventFlags], from stream: ConstFSEventStreamRef) {
+        let sender = UInt(bitPattern: stream)
+        let routing = watched.withLock { state in
+            UInt(bitPattern: state.stream?.ref) == sender ? state.routing : nil
+        }
+        guard let routing else { return }
+        report(paths, routing: routing)
+        reportFiles(paths, flags: flags, routing: routing)
     }
 
     /// One batch of events, reduced to the worktrees they happened in.
@@ -173,8 +241,8 @@ public final class WorktreeWatcher: Sendable {
     /// A path that matches no root is dropped rather than reported: FSEvents answers about the
     /// directory it watched when a root itself is moved or deleted, and a caller told about a
     /// worktree it does not have would ask git about a path that is not there.
-    private func report(_ paths: [String]) {
-        let (matching, origins, metadata) = watched.withLock { ($0.matching, $0.origins, $0.metadata) }
+    private func report(_ paths: [String], routing: Routing) {
+        let (matching, origins, metadata) = (routing.matching, routing.origins, routing.metadata)
         // The main checkout's metadata is also inside a watched file root. Route those events
         // only through the metadata filter, or ignored object writes would still wake it.
         let files = paths.filter { path in
@@ -186,9 +254,9 @@ public final class WorktreeWatcher: Sendable {
         onChange(changed)
     }
 
-    private func reportFiles(_ paths: [String], flags: [FSEventStreamEventFlags]) {
+    private func reportFiles(_ paths: [String], flags: [FSEventStreamEventFlags], routing: Routing) {
         guard let onFilesChanged else { return }
-        let (matching, origins) = watched.withLock { ($0.matching, $0.origins) }
+        let (matching, origins) = (routing.matching, routing.origins)
         let changes = zip(paths, flags).compactMap { path, flags -> (path: String, type: Int)? in
             let actual = Self.standardise(path)
             guard let root = matching.first(where: { actual.hasPrefix($0 + "/") }), let origin = origins[root] else { return nil }
