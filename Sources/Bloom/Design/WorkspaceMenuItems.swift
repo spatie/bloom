@@ -313,11 +313,10 @@ struct ConversationOnHoldItem: View {
 
     var body: some View {
         let mark: OnHoldMarkAction = app.ask.conversationsOnHold.contains(id) ? .takeOffHold : .putOnHold
-        let turnIsOpen = app.ask.isRunning(id) || app.ask.transcript(for: id)?.isAwaitingPermission == true
         MenuCommand(.onHold, alternate: mark == .takeOffHold) {
             Task { await app.ask.setOnHold(id, mark.onHold) }
         }
-        .disabled(!WorkspaceOnHoldMark.isEnabled(mark, turnIsOpen: turnIsOpen))
+        .disabled(!WorkspaceOnHoldMark.isEnabled(mark, turnIsOpen: app.ask.isTurnOpen(id)))
     }
 }
 

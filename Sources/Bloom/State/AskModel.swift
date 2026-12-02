@@ -318,7 +318,7 @@ final class AskModel {
     var heldConversations: [Session] { railSplit.onHold }
 
     private var railSplit: (listed: [Session], onHold: [Session]) {
-        let active = conversationsOnHold.filter { isRunning($0) || transcripts[$0]?.isAwaitingPermission == true }
+        let active = conversationsOnHold.filter(isTurnOpen)
         return ConversationListing.split(
             listedSessions, pinned: pinnedConversations, onHold: conversationsOnHold, active: active
         )
@@ -423,6 +423,11 @@ final class AskModel {
 
     func isRunning(_ id: SessionID) -> Bool {
         transcripts[id]?.isRunning == true || transcripts[id]?.subagents.isWorking == true
+    }
+
+    /// Running or stopped on a question: what keeps a conversation out of On hold.
+    func isTurnOpen(_ id: SessionID) -> Bool {
+        isRunning(id) || transcripts[id]?.isAwaitingPermission == true
     }
 
     /// The mark one conversation's row wears in the sidebar.
