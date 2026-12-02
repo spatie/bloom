@@ -21,6 +21,9 @@ enum ComposerInputProbe {
     final class Draft {
         var text = ""
         var caret = 0
+        /// A caret moved by code, for `CaretFixture`, whose own caret is out of reach from here.
+        var requestedCaret = 0
+        var caretRequests = 0
         var height = ComposerTextEditor.lineHeight
         var heightLimit = CGFloat.greatestFiniteMagnitude
         var targeted = false
@@ -70,6 +73,69 @@ enum ComposerInputProbe {
             .padding(16)
             .environment(\.fontScale, ChatTextSize.defaultChoice.scale)
         }
+    }
+
+    /// The production prompt, with its text and caret owned the way `ComposerView` owns them: the
+    /// text on an observed model and the caret in the `@State` of the view around the prompt.
+    /// `Fixture` hands the editor both from one model, so it cannot show one arriving without the
+    /// other.
+    private struct CaretFixture: View {
+        @Bindable var draft: Draft
+        @State private var caret = 0
+
+        var body: some View {
+            ComposerPrompt(
+                text: $draft.text, caret: $caret, isFocused: .constant(false),
+                mentionRoot: draft.root, attachmentRoot: draft.root, attachmentKey: draft.root,
+                editorHeight: draft.height, onContentHeightChange: { draft.height = $0 },
+                onKey: { _ in false }, onOpenAttachment: { _ in }, isFloating: true
+            ) { _ in Button("Send") {} }
+                .padding(16)
+                .onChange(of: draft.caretRequests) { _, _ in caret = draft.requestedCaret }
+        }
+    }
+
+    /// Typing and pasting in the middle of a draft. 1.42.0 put the first character where the caret
+    /// was and the second at the end.
+    private static func checkCaret(root: String, _ check: (Bool, String) -> Void) async throws {
+        let draft = Draft(root: root)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 320),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        let host = NSHostingView(rootView: CaretFixture(draft: draft).environment(AppModel()))
+        window.contentView = host
+        await settle(window)
+        guard let text: ComposerTextView = find(in: host) else { throw CocoaError(.coderValueNotFound) }
+        func type(_ string: String) async {
+            text.insertText(string, replacementRange: NSRange(location: NSNotFound, length: 0))
+            await settle(window)
+        }
+
+        for character in "one two" { await type(String(character)) }
+        text.moveWordLeft(nil)
+        await settle(window)
+        check(text.selectedRange().location == 4, "moving a word left did not reach the word")
+        await type("a")
+        check(text.selectedRange().location == 5, "caret left the first character typed mid-draft: "
+              + "\(text.selectedRange().location)")
+        await type("b")
+        check(draft.text == "one abtwo", "typing mid-draft went elsewhere: \(draft.text.debugDescription)")
+
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("cd", forType: .string)
+        check(text.readSelection(from: board, type: .string), "text paste was refused")
+        await settle(window)
+        await type("e")
+        check(draft.text == "one abcdetwo", "pasting mid-draft moved the caret: \(draft.text.debugDescription)")
+
+        // The other direction still has to work: a caret code moved with the text left alone.
+        draft.requestedCaret = 2
+        draft.caretRequests += 1
+        await settle(window)
+        check(text.selectedRange().location == 2, "a caret moved by code did not reach the editor: "
+              + "\(text.selectedRange().location)")
     }
 
     private static func run() async {
@@ -278,6 +344,7 @@ enum ComposerInputProbe {
             check(surface.draggingEntered(drag).isEmpty, "outer surface intercepted a plain text drag")
             check(!window.isVisible && !window.isKeyWindow, "probe displayed its window")
             failures += draft.failures
+            try await checkCaret(root: directory.appending(path: "caret").path, check)
         } catch {
             failures.append(error.localizedDescription)
         }
