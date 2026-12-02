@@ -305,6 +305,22 @@ struct WorkspaceOnHoldItem: View {
     }
 }
 
+/// The on hold mark of a project-free conversation, drawn by its row's menu and by the menu bar,
+/// so both carry the same label and the same `⇧⌘O`.
+struct ConversationOnHoldItem: View {
+    var id: SessionID
+    var app: AppModel
+
+    var body: some View {
+        let mark: OnHoldMarkAction = app.ask.conversationsOnHold.contains(id) ? .takeOffHold : .putOnHold
+        let turnIsOpen = app.ask.isRunning(id) || app.ask.transcript(for: id)?.isAwaitingPermission == true
+        MenuCommand(.onHold, alternate: mark == .takeOffHold) {
+            Task { await app.ask.setOnHold(id, mark.onHold) }
+        }
+        .disabled(!WorkspaceOnHoldMark.isEnabled(mark, turnIsOpen: turnIsOpen))
+    }
+}
+
 /// The unread mark, as a menu item.
 ///
 /// Which of the two labels it wears is decided in the core, so the sidebar, Home and the menu bar
