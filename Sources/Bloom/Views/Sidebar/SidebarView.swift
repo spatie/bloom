@@ -49,6 +49,7 @@ struct SidebarView: View {
     /// workspace needs. A preference for the same reason hiding a project is one, and the status
     /// bar binds the same key so the two cannot disagree. See `SidebarGrouping`.
     @AppStorage(SidebarGrouping.storageKey) private var storedGrouping = SidebarGrouping.fallback.rawValue
+    @AppStorage(OnHoldOrder.storageKey) private var storedOnHoldOrder = OnHoldOrder.fallback.rawValue
     @AppStorage(SidebarSectionOrder.storageKey)
     private var storedSectionOrder = SidebarSectionOrder.fallback.rawValue
     @AppStorage(SidebarPreferences.showsDiffStatsKey)
@@ -284,16 +285,16 @@ struct SidebarView: View {
                 .padding(.top, onHoldRoom.gap)
                 .selectionDisabled()
                 if !isOnHoldFolded {
-                    ForEach(groups) { group in
-                        ForEach(group.onHold) { workspace in
-                            workspaceRow(workspace, projectName: group.repo.name)
+                    ForEach(heldRows) { row in
+                        switch row.kind {
+                        case .workspace(let workspace, let projectName):
+                            workspaceRow(workspace, projectName: projectName)
+                        case .conversation(let chat):
+                            ConversationSidebarRow(chat: chat)
+                                .tag(SidebarSelection.conversation(chat.id))
+                                .sidebarSelection(selectionStyle(for: .conversation(chat.id)))
+                                .moveDisabled(true)
                         }
-                    }
-                    ForEach(heldConversations, id: \.id) { chat in
-                        ConversationSidebarRow(chat: chat)
-                            .tag(SidebarSelection.conversation(chat.id))
-                            .sidebarSelection(selectionStyle(for: .conversation(chat.id)))
-                            .moveDisabled(true)
                     }
                 }
             }
@@ -303,6 +304,20 @@ struct SidebarView: View {
     /// Only under the All filter, like the Conversations section they were taken from.
     private var heldConversations: [Session] {
         filter == .all ? app.ask.heldConversations : []
+    }
+
+    private var heldRows: [SidebarHeldRow] {
+        let workspaces = groups.flatMap { group in
+            group.onHold.map {
+                SidebarHeldRow(kind: .workspace($0, projectName: group.repo.name), name: $0.name, heldAt: $0.onHoldAt)
+            }
+        }
+        let conversations = heldConversations.map {
+            SidebarHeldRow(kind: .conversation($0), name: app.ask.title(for: $0), heldAt: app.ask.conversationHolds[$0.id])
+        }
+        return OnHoldOrder(stored: storedOnHoldOrder).sorted(
+            workspaces + conversations, name: \.name, heldAt: \.heldAt
+        )
     }
 
     private var onHoldCount: Int {

@@ -18,6 +18,17 @@ public enum ConversationListing {
         onHoldPrefix + id.rawValue
     }
 
+    /// What the hold setting stores: when it went on. `"1"`, written before holds were dated,
+    /// reads as the distant past, so those sort after every dated hold.
+    public static func onHoldValue(_ date: Date) -> String {
+        String(date.timeIntervalSince1970)
+    }
+
+    public static func heldAt(stored: String) -> Date? {
+        if stored == "1" { return .distantPast }
+        return Double(stored).map(Date.init(timeIntervalSince1970:))
+    }
+
     /// The rail's two runs: what is under Conversations, and what waits under On hold.
     ///
     /// A conversation with an open turn stays with the others even while its mark is still

@@ -15,7 +15,9 @@ final class AskModel {
     private(set) var pinnedConversations: Set<SessionID> = []
     private(set) var unreadConversations: Set<SessionID> = []
     private(set) var conversationColours: [SessionID: String] = [:]
-    private(set) var conversationsOnHold: Set<SessionID> = []
+    /// Each held conversation and when it went on hold, which orders the On hold section.
+    private(set) var conversationHolds: [SessionID: Date] = [:]
+    var conversationsOnHold: Set<SessionID> { Set(conversationHolds.keys) }
     var closingID: SessionID?
     private unowned let app: AppModel
     private var isChanging = false
@@ -189,7 +191,7 @@ final class AskModel {
             ConversationPaneState.discardStoredLayout(for: id)
             pinnedConversations.remove(id)
             conversationColours[id] = nil
-            conversationsOnHold.remove(id)
+            conversationHolds[id] = nil
             archiveRevision &+= 1
             if app.selection == .archivedConversation(id) { app.selection = .home }
             let owned = AskConversation.workspaceDirectory(besideDatabaseAt: store.path, id: id)
@@ -327,12 +329,15 @@ final class AskModel {
     func setOnHold(_ id: SessionID, _ onHold: Bool) async {
         guard let store = app.store else { return }
         do {
-            try await store.setSetting(ConversationListing.onHoldKey(id), onHold ? "1" : nil)
+            let now = Date()
+            try await store.setSetting(
+                ConversationListing.onHoldKey(id), onHold ? ConversationListing.onHoldValue(now) : nil
+            )
             if onHold {
-                conversationsOnHold.insert(id)
+                conversationHolds[id] = now
                 await transcripts[id]?.releaseIdleProvider()
             } else {
-                conversationsOnHold.remove(id)
+                conversationHolds[id] = nil
             }
         } catch { report(error, title: "Could not change the hold") }
     }
@@ -345,7 +350,7 @@ final class AskModel {
 
     /// The store has already dropped the mark in `enqueueDelivery`; this keeps the rail in step.
     func noteMessageSent(_ id: SessionID) {
-        conversationsOnHold.remove(id)
+        conversationHolds[id] = nil
     }
 
     func togglePin(_ id: SessionID) async {
@@ -399,8 +404,10 @@ final class AskModel {
             (SessionID(String($0.key.dropFirst("conversation.colour.".count))), $0.value)
         })
         let held = (try? await store.settings(prefix: ConversationListing.onHoldPrefix)) ?? []
-        conversationsOnHold = Set(held.filter { $0.value == "1" }.map {
-            SessionID(String($0.key.dropFirst(ConversationListing.onHoldPrefix.count)))
+        conversationHolds = Dictionary(uniqueKeysWithValues: held.compactMap { entry in
+            ConversationListing.heldAt(stored: entry.value).map {
+                (SessionID(String(entry.key.dropFirst(ConversationListing.onHoldPrefix.count))), $0)
+            }
         })
     }
 
@@ -444,7 +451,7 @@ final class AskModel {
         // A turn only runs after a delivery, which cleared the stored mark, including one an
         // agent sent through the bridge. Cleared on disk again for a hold put on while that
         // delivery was still queued.
-        if conversationsOnHold.remove(id) != nil {
+        if conversationHolds.removeValue(forKey: id) != nil {
             Task { await clearStoredHold(id) }
         }
         if wasViewed {

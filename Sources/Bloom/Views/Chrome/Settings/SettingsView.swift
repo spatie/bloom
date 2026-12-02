@@ -139,6 +139,7 @@ struct GeneralSettingsView: View {
     @AppStorage("confirmBeforeArchiving") private var confirmBeforeArchiving = true
     @AppStorage(SidebarPreferences.showsDiffStatsKey)
     private var showsSidebarDiffStats = SidebarPreferences.showsDiffStatsByDefault
+    @AppStorage(OnHoldOrder.storageKey) private var onHoldOrder = OnHoldOrder.fallback.rawValue
     @State private var namesWorkspaces = WorkspaceNamingPreferences().isEnabled
     @State private var maximumAgentWorkspaces = WorkspaceStartPreferences().maximumChildren
 
@@ -152,6 +153,11 @@ struct GeneralSettingsView: View {
 
             Section("Sidebar") {
                 Toggle("Show addition and deletion counts", isOn: $showsSidebarDiffStats)
+                Picker("Order On hold by", selection: $onHoldOrder) {
+                    ForEach(OnHoldOrder.allCases) { order in
+                        Text(order.title).tag(order.rawValue)
+                    }
+                }
             }
 
             DirectorySettingsSection()

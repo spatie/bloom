@@ -38,6 +38,19 @@ struct WorkspaceOnHoldTests {
         #expect(try await store.workspace(id: other.id)?.onHold == true)
     }
 
+    @Test("the store dates a hold, keeps the date through other writes, and drops it with the mark")
+    func theHoldIsDated() async throws {
+        let store = try makeTestStore("on-hold")
+        let (held, session) = try await seed(store, name: "dated")
+        let stamped = try #require(try await store.workspace(id: held.id)?.onHoldAt)
+
+        try await store.update(workspaceID: held.id) { $0.name = "renamed" }
+        #expect(try await store.workspace(id: held.id)?.onHoldAt == stamped)
+
+        try await store.enqueueDelivery(Delivery(targetSessionID: session.id, body: "carry on"))
+        #expect(try await store.workspace(id: held.id)?.onHoldAt == nil)
+    }
+
     @Test("a message that cannot be queued leaves its workspace on hold")
     func aRefusedMessageKeepsTheHold() async throws {
         let store = try makeTestStore("on-hold")

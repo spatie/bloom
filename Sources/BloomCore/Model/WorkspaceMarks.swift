@@ -116,6 +116,13 @@ public enum WorkspaceOnHoldMark {
         action == .takeOffHold || !turnIsOpen
     }
 
+    /// The stamp a written row carries: now when the mark has just gone on, nothing once it is
+    /// off, and the one it had otherwise, so writing another column does not move a held row.
+    public static func heldAt(wasOnHold: Bool, isOnHold: Bool, stamp: Date?, now: Date = Date()) -> Date? {
+        guard isOnHold else { return nil }
+        return wasOnHold ? stamp : now
+    }
+
     /// The workspaces a reload puts on hold, whoever wrote the mark: the menu, the workspace's own
     /// agent at the end of its turn, or another agent over the bridge. Their idle agents are let
     /// go, and the next message starts them again on the same session.

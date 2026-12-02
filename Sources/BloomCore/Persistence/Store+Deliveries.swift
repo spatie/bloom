@@ -55,7 +55,7 @@ extension Store {
         // common case from firing the update hook for a row that does not change.
         try db.run(
             """
-            UPDATE workspaces SET on_hold = 0
+            UPDATE workspaces SET on_hold = 0, on_hold_at = NULL
             WHERE on_hold = 1 AND id = (SELECT workspace_id FROM sessions WHERE id = ?)
             """,
             [.text(delivery.targetSessionID)]

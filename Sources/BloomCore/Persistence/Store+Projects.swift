@@ -150,9 +150,9 @@ extension Store {
             INSERT INTO workspaces (
                 id, repo_id, name, branch, path, base_branch, state, setup_state, setup_log,
                 sort_order, created_at, last_activity_at, archived_at,
-                additions, deletions, changed_files, unread, pinned, on_hold, colour,
+                additions, deletions, changed_files, unread, pinned, on_hold, on_hold_at, colour,
                 parent_workspace_id, spawn_tool_use_id, port, pull_request_number, kind
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 branch = excluded.branch,
@@ -170,6 +170,7 @@ extension Store {
                 unread = excluded.unread,
                 pinned = excluded.pinned,
                 on_hold = excluded.on_hold,
+                on_hold_at = excluded.on_hold_at,
                 colour = excluded.colour,
                 parent_workspace_id = excluded.parent_workspace_id,
                 spawn_tool_use_id = excluded.spawn_tool_use_id,
@@ -188,6 +189,7 @@ extension Store {
                 .int(Int64(workspace.changedFiles)),
                 .int(workspace.unread ? 1 : 0), .int(workspace.pinned ? 1 : 0),
                 .int(workspace.onHold ? 1 : 0),
+                workspace.onHoldAt.map { .double($0.timeIntervalSince1970) } ?? .null,
                 workspace.colour.map { .text($0) } ?? .null,
                 workspace.origin.parentWorkspaceID.map { .text($0) } ?? .null,
                 workspace.origin.spawnToolUseID.map { .text($0) } ?? .null,
@@ -239,8 +241,10 @@ extension Store {
         _ change: @Sendable (inout Workspace) -> Void
     ) throws -> Workspace? {
         guard var row = try workspace(id: workspaceID) else { return nil }
+        let wasOnHold = row.onHold
         change(&row)
         row.id = workspaceID
+        row.onHoldAt = WorkspaceOnHoldMark.heldAt(wasOnHold: wasOnHold, isOnHold: row.onHold, stamp: row.onHoldAt)
         return try upsert(row)
     }
 
