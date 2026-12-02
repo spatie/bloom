@@ -305,6 +305,7 @@ extension Store {
             try setSetting(AskTabs.directoryKey(id), nil)
             try setSetting(ConversationListing.pinnedKey(id), nil)
             try setSetting(ConversationListing.colourKey(id), nil)
+            try setSetting(ConversationListing.onHoldKey(id), nil)
             try db.run("DELETE FROM sessions WHERE id = ?", [.text(id)])
             return true
         }
