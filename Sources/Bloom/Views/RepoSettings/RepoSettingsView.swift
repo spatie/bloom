@@ -609,6 +609,12 @@ struct RepoSettingsView: View {
                     Text("GitLab").tag(Forge?.some(.gitLab))
                 }
             }
+
+            Picker("GitHub integration", selection: $model.draft.gitHubIntegration) {
+                Text("Auto").tag(true)
+                Text("Off").tag(false)
+            }
+            SettingsDestinationLabel(model: model, key: .gitHubIntegration)
         } header: {
             Text("Branches")
         } footer: {

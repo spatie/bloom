@@ -45,25 +45,15 @@ enum GitHubBridge {
         guard forge == .gitHub else {
             return await GitLab.readPullRequest(for: workspace, maxAge: maxAge)
         }
-        let availability = await GitHubAvailability.shared.check()
-        if availability == .notInstalled {
-            return .unavailable(GitHubReadFailure(reason: .unavailable, message: "Install the GitHub CLI to refresh pull requests."))
-        }
-        guard availability == .ready else {
-            return .unavailable(GitHubReadFailure(reason: .authentication, message: "Connect GitHub to refresh pull requests."))
-        }
+        guard await ForgeResolver.gitHubRemote(for: workspace.path) != nil else { return .current(nil) }
         return await GitHub.readPullRequest(for: workspace, maxAge: maxAge)
     }
 
     /// - Parameter maxAge: how old an answer from the last `gh pr view` may be and still be used.
     ///   Zero always asks GitHub.
     ///
-    /// Availability goes through `GitHubAvailability` rather than straight to `GitHub`, and that
-    /// is the difference between one gh call and two. `GitHub.isAvailable()` runs `gh auth
-    /// status`, which is a process launch and a round trip to GitHub, and this was calling it
-    /// before every single `gh pr view`: arriving at a workspace cost two network calls to answer
-    /// one question. `GitHubAvailability` already asks that question once and remembers the
-    /// answer, expiring only the negative one, because signing in happens outside this app.
+    /// The project-scoped read reports authentication itself. A global availability probe would
+    /// ask gh even for a local-only project and would bypass its session failure latch.
     ///
     /// The workspace goes in whole rather than as a branch and a path, because the branch name is
     /// not enough to say which pull request is this one's. See `PullRequestOwnership`.

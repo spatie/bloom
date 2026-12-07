@@ -2,9 +2,12 @@ import Foundation
 
 /// `GitHub` as a `ForgeClient`. It only forwards.
 public enum GitHubForge: ForgeClient {
-    /// gh signs in once for every repository, so the directory changes nothing here.
     public static func access(in directory: String) async -> GitHubAccess {
-        await GitHub.access()
+        guard await ForgeResolver.gitHubRemote(for: directory) != nil else { return .signedOut }
+        guard Shell.which("gh") != nil else { return .notInstalled }
+        // The project-scoped boundary applies host policy and the session failure latch.
+        let result = try? await GitHub.run("gh", ["auth", "status"], cwd: directory, timeout: .seconds(3))
+        return result?.ok == true ? .ready : .signedOut
     }
 
     public static func readPullRequest(for workspace: Workspace, maxAge: Duration) async -> PullRequestRead {

@@ -40,6 +40,7 @@ public enum SettingsKey: String, Sendable, Hashable, CaseIterable {
     case branchPrefix = "git.branch_prefix"
     case deleteBranchOnArchive = "git.delete_branch_on_archive"
     case forge = "git.forge"
+    case gitHubIntegration = "git.github_integration"
     case mergeInstructions = "instructions.merge"
     case conflictInstructions = "instructions.fix_conflicts"
     case browserURL = "browser.url"
@@ -103,6 +104,8 @@ public struct RepoSettings: Sendable, Hashable {
     public var browserURL: String?
     /// `git.forge`, overruling detection. See `ForgeRouting`.
     public var forge: Forge?
+    /// Auto detects a GitHub remote. Off prevents every project-scoped gh command.
+    public var gitHubIntegration = true
     /// Set by a file inside the repository. Ranks ABOVE the app-level defaults, because pinning
     /// a model in a project's own settings is a deliberate statement about that project.
     public var defaultModel: String?
@@ -332,6 +335,11 @@ public enum SettingsLoader {
         if let forge = toml["git.forge"]?.stringValue.flatMap(Forge.init(rawValue:)) {
             settings.forge = forge
             note(.forge)
+        }
+        if let integration = toml["git.github_integration"]?.stringValue,
+           ["auto", "off"].contains(integration) {
+            settings.gitHubIntegration = integration == "auto"
+            note(.gitHubIntegration)
         }
         if let delete = toml["git.delete_branch_on_archive"]?.boolValue {
             settings.deleteBranchOnArchive = delete

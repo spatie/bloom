@@ -79,20 +79,52 @@ extension GitHub {
         guard executable == "gh" else {
             return try await Shell.run(executable, arguments, cwd: cwd, timeout: timeout)
         }
+        // Command fixtures replace the boundary, including repository policy. Real processes
+        // always require positive host evidence before even asking gh about authentication.
+        let command = commandOverride
+        let remote: String?
+        if let cwd, command == nil {
+            guard let detected = await ForgeResolver.gitHubRemote(for: cwd) else {
+                throw GitHubError("GitHub integration is unavailable for this project.")
+            }
+            remote = detected
+        } else { remote = nil }
         let context: GitRepositoryContext?
         if let repositoryContext { context = repositoryContext } else {
             context = await readContext(arguments: arguments, cwd: cwd)
         }
         let action = arguments.dropFirst().first ?? ""
         let interactive = ["create", "edit", "merge", "checkout", "delete"].contains(action)
-        let resolved = repositoryArguments(arguments, context: context)
+        var resolved = repositoryArguments(arguments, context: context)
+        // A GitHub mirror beside a non-GitHub origin must be the repository gh is asked about.
+        // Do not replace a GitHub upstream with origin in a fork, or an explicit --repo.
+        if let remote, !ForgeRouting.isGitHub(repositoryHost(context?.baseRemoteURL) ?? ""),
+           repositoryOption(in: arguments) == nil, let specifier = repositorySpecifier(remote) {
+            if let index = resolved.firstIndex(of: "--repo"), resolved.indices.contains(index + 1) {
+                resolved[index + 1] = specifier
+            } else if arguments.starts(with: ["pr", "list"]) {
+                resolved += ["--repo", specifier]
+            }
+        }
         let host = requestHost(arguments: resolved, context: context)
-        let command = commandOverride
+        let finalArguments = resolved
         return try await requests.run(
             key: .init(host: host, directory: cwd, arguments: resolved), interactive: interactive
         ) {
-            if let command { return try await command(resolved, cwd) }
-            return try await Shell.run(executable, resolved, cwd: cwd, timeout: timeout)
+            if let command { return try await command(finalArguments, cwd) }
+            do {
+                let result = try await Shell.run(executable, finalArguments, cwd: cwd, timeout: timeout)
+                if let cwd, !result.ok,
+                   !indicatesNoPullRequest(stderr: result.stderr),
+                   !indicatesDetachedHead(stderr: result.stderr),
+                   !indicatesUnreadableChecks(stderr: result.stderr) {
+                    await ProjectGitHub.shared.failed(in: cwd)
+                }
+                return result
+            } catch {
+                if let cwd { await ProjectGitHub.shared.failed(in: cwd) }
+                throw error
+            }
         }
     }
 

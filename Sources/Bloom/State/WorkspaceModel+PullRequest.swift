@@ -32,10 +32,12 @@ extension WorkspaceModel {
         GitHubSignIn.shared.presentGitLab(directory: workspace.path, host: host, access: access)
     }
 
-    /// gh's readiness, asked afresh, or ready on GitLab. For the Checks tab's poll.
+    /// Resolve the forge for the Checks tab's poll; the read itself reports authentication.
     func checksReadiness() async -> GitHubAvailability.State {
         forge = await ForgeResolver.forge(for: workspace.path)
-        return forge == .gitLab ? .ready : await GitHubAvailability.shared.check()
+        // Authentication is reported by the project-scoped read. A global auth probe here would
+        // still spawn gh for local-only projects before the guarded read had a chance to refuse.
+        return .ready
     }
 
     func continueAfterMerge(_ pullRequest: PullRequest) async -> AppModel.ContinuationOutcome {

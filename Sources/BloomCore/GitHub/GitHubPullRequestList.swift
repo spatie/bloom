@@ -18,18 +18,14 @@ public extension GitHub {
 
     /// The open pull requests of the repository at `path`.
     ///
-    /// Returns an empty list rather than throwing when the repository has no GitHub remote or gh
-    /// cannot be used: the picker offers branches too, and a sheet that refuses to open because a
-    /// project is not on GitHub would be worse than a sheet with one section missing. A real
-    /// failure to talk to GitHub with everything in place does throw, because that is worth a
-    /// sentence.
+    /// The shared gh boundary refuses projects without a GitHub remote. The create window
+    /// publishes local branches first and logs enrichment failures without disturbing that list.
     static func openPullRequests(repoPath: String, limit: Int = 30) async throws -> [PullRequestListing] {
-        guard await isAvailable() else { return [] }
         let result = try await run(
             "gh",
             ["pr", "list", "--state", "open", "--limit", String(limit), "--json", summaryFields],
             cwd: repoPath,
-            timeout: .seconds(20)
+            timeout: .seconds(3)
         )
         guard result.ok else {
             if indicatesNotAGitHubRepository(stderr: result.stderr) { return [] }
