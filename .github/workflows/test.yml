@@ -297,6 +297,9 @@ jobs:
       - name: Build the app target
         run: swift build -Xswiftc -warnings-as-errors
 
+      - name: Check native composer editing
+        run: ./Tools/composer-input-probe.sh
+
       - name: Check welcome navigation and window sizing
         run: ./Tools/welcome-layout-probe.sh
 
