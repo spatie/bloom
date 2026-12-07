@@ -1246,7 +1246,13 @@ struct CreateWorkspaceView: View {
             // is not unique across repositories, and an unfiltered list labelled this project's
             // `develop` as held by a workspace in another project.
             workspaces: app.workspaces
-        )
+        ) { local in
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                checkoutOptions = local
+                isLoadingCheckouts = false
+            }
+        }
         guard !Task.isCancelled else { return }
         isLoadingCheckouts = false
         checkoutOptions = options

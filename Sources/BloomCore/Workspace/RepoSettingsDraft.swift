@@ -58,6 +58,7 @@ public struct RepoSettingsDraft: Sendable, Hashable {
     public var browserURL = ""
     /// Nil is detection, which is what a project that never said is using.
     public var forge: Forge?
+    public var gitHubIntegration = true
     /// Table names under `scripts.run` that the file holds and the loader skipped as broken. A new
     /// row must not be given one of them, or its keys would land in the broken table the writer
     /// deliberately leaves alone. See `SettingsWriter.skippedRunScripts`.
@@ -85,6 +86,7 @@ public struct RepoSettingsDraft: Sendable, Hashable {
         conflictInstructions = settings.conflictInstructions ?? ""
         browserURL = settings.browserURL ?? ""
         forge = settings.forge
+        gitHubIntegration = settings.gitHubIntegration
     }
 
     // MARK: - One run script, by identity
@@ -202,6 +204,9 @@ public struct RepoSettingsDraft: Sendable, Hashable {
         }
         if forge != settings.forge {
             edits.append(.forge(forge))
+        }
+        if gitHubIntegration != settings.gitHubIntegration {
+            edits.append(.gitHubIntegration(gitHubIntegration))
         }
         return edits
     }

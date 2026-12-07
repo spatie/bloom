@@ -84,16 +84,16 @@ public struct WorkspaceStartContext: Sendable {
 /// What the create window can offer to open, as opposed to what it can cut a branch from.
 ///
 /// Loaded separately from `WorkspaceStartContext` and after it, because listing pull requests is a
-/// network call: the sheet has to be typeable the moment it opens, and a project whose GitHub is
-/// slow or unreachable must delay the picker rather than the composer.
+/// network call. Local branches are published before any forge lookup, so neither the picker nor
+/// the composer waits for the network.
 public struct WorkspaceCheckoutOptions: Sendable {
     public let pullRequests: [PullRequestListing]
     public let branches: [ExistingBranch]
     /// Why there are no pull requests, when gh is the reason. `ready` with an empty list means the
     /// repository genuinely has none open, which is a different sentence.
     public let access: GitHubAccess
-    /// What went wrong talking to GitHub, when something did. Shown rather than swallowed: a
-    /// picker that silently lists nothing is indistinguishable from a repository at peace.
+    /// Reserved for callers supplying an explicit explanation. Background enrichment errors are
+    /// logged, never shown in the branch picker.
     public let failure: String?
     /// Every branch of this repository that is already checked out somewhere, and by what.
     ///
@@ -146,7 +146,8 @@ public struct WorkspaceCheckoutOptions: Sendable {
         repoPath: String,
         repoID: RepoID,
         defaultBranch: String,
-        workspaces: [Workspace] = []
+        workspaces: [Workspace] = [],
+        onLocal: @Sendable (WorkspaceCheckoutOptions) async -> Void = { _ in }
     ) async -> WorkspaceCheckoutOptions {
         async let localListing = Git.branches(of: repoPath)
         async let remoteListing = Git.remoteBranches(of: repoPath)
@@ -161,11 +162,9 @@ public struct WorkspaceCheckoutOptions: Sendable {
             workspaceNames: BranchHolder.names(of: workspaces, in: repoID)
         )
 
-        let forgeKind = await ForgeResolver.forge(for: repoPath)
         func options(
             pullRequests: [PullRequestListing] = [],
-            access: GitHubAccess = .ready,
-            failure: String? = nil
+            forge: Forge = .gitHub
         ) -> WorkspaceCheckoutOptions {
             WorkspaceCheckoutOptions(
                 pullRequests: pullRequests,
@@ -177,21 +176,30 @@ public struct WorkspaceCheckoutOptions: Sendable {
                     pullRequestHeads: WorkspaceCheckoutPlan.heads(of: pullRequests),
                     remoteNames: remoteNames
                 ),
-                access: access,
-                failure: failure,
                 holders: branchesInUse,
-                forge: forgeKind
+                forge: forge
             )
         }
 
-        let forge = await ForgeResolver.client(for: repoPath)
-        let access = await forge.access(in: repoPath)
-        guard access == .ready else { return options(access: access) }
+        let localOptions = options()
+        await onLocal(localOptions)
+        guard !Task.isCancelled else { return localOptions }
+        let github = await ForgeResolver.gitHubRemote(for: repoPath) != nil
+        // GitLab keeps its existing integration. A refused self-hosted probe must never become
+        // permission to run gh, even though the legacy forge vocabulary defaults to GitHub.
+        let kind = await ForgeResolver.forge(for: repoPath)
+        guard kind == .gitLab || github else { return localOptions }
+        let forge = ForgeResolver.client(of: kind)
 
         do {
-            return options(pullRequests: try await forge.openPullRequests(repoPath: repoPath))
+            return options(pullRequests: try await forge.openPullRequests(repoPath: repoPath), forge: kind)
+        } catch is CancellationError {
+            return options(forge: kind)
         } catch {
-            return options(failure: error.readableMessage)
+            if github { await ProjectGitHub.shared.failed(in: repoPath) }
+            CoreLogger(subsystem: "be.spatie.bloom", category: "workspace")
+                .error("Could not enrich workspace branches: \(error.readableMessage)")
+            return options(forge: kind)
         }
     }
 }

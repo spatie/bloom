@@ -1,8 +1,8 @@
 import Foundation
 
 /// Which forge a repository's pull requests are asked of: GitLab only on positive evidence,
-/// GitHub otherwise. A GitHub remote anywhere wins, and nobody is asked. `git.forge` in a
-/// settings file overrules detection.
+/// GitHub vocabulary otherwise. This fallback is not permission to run gh: `gitHubRemote(for:)`
+/// requires positive host evidence. `git.forge` in a settings file overrules forge selection.
 public enum ForgeRouting {
     public enum Decision: Sendable, Equatable {
         case forge(Forge)
@@ -20,10 +20,9 @@ public enum ForgeRouting {
         return .askGlab(host: base)
     }
 
-    /// Any host naming GitHub, so Enterprise hosts and SSH aliases like `github-work` are never
-    /// probed with glab.
+    /// Enterprise hosts must be configured with gh, not guessed from a substring of a hostname.
     static func isGitHub(_ host: String) -> Bool {
-        host.contains("github")
+        host == "github.com" || ProjectGitHub.configuredHosts.contains(host)
     }
 
     static func isGitLabCom(_ host: String) -> Bool {

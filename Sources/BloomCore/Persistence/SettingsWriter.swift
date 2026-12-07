@@ -14,6 +14,7 @@ public enum SettingsEdit: Sendable, Hashable {
     case conflictInstructions(String?)
     case browserURL(String?)
     case forge(Forge?)
+    case gitHubIntegration(Bool)
 
     public var key: SettingsKey {
         switch self {
@@ -28,6 +29,7 @@ public enum SettingsEdit: Sendable, Hashable {
         case .conflictInstructions: .conflictInstructions
         case .browserURL: .browserURL
         case .forge: .forge
+        case .gitHubIntegration: .gitHubIntegration
         }
     }
 }
@@ -374,6 +376,8 @@ public enum SettingsWriter {
             set(url, at: SettingsKey.browserURL.path, in: &document, overriding: overriding)
         case .forge(let forge):
             set(forge?.rawValue, at: SettingsKey.forge.path, in: &document, overriding: overriding)
+        case .gitHubIntegration(let enabled):
+            document.set(.string(enabled ? "auto" : "off"), at: SettingsKey.gitHubIntegration.path)
         case .deleteBranchOnArchive(let flag):
             document.set(.boolean(flag), at: SettingsKey.deleteBranchOnArchive.path)
         case .filesToCopy(let globs):

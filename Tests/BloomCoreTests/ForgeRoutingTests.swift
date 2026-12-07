@@ -10,8 +10,8 @@ struct ForgeRoutingTests {
         (nil, "git@gitlab.com:group/sub/app.git", [], .forge(.gitLab)),
         (nil, "https://gitlab.example.com/group/app.git", [], .askGlab(host: "gitlab.example.com")),
         (nil, "git@ghe.corp.example:acme/app.git", [], .askGlab(host: "ghe.corp.example")),
-        (nil, "git@github-work:acme/app.git", [], .forge(.gitHub)),
-        (nil, "https://github.corp.example/acme/app.git", [], .forge(.gitHub)),
+        (nil, "git@github-work:acme/app.git", [], .askGlab(host: "github-work")),
+        (nil, "https://github.corp.example/acme/app.git", [], .askGlab(host: "github.corp.example")),
         (nil, nil, [], .forge(.gitHub)),
         (.gitLab, "git@github.com:acme/app.git", [], .forge(.gitLab)),
         (.gitHub, "git@gitlab.com:group/app.git", [], .forge(.gitHub)),
@@ -60,7 +60,7 @@ struct ForgeRoutingTests {
 
     @Test("only hosts beside a GitHub remote can make a repository ambiguous", arguments: [
         (hosts: ["github.com", "gitlab.com"], others: Set(["gitlab.com"])),
-        (hosts: ["github-work", "git.example.fr"], others: Set(["git.example.fr"])),
+        (hosts: ["github.com", "git.example.fr"], others: Set(["git.example.fr"])),
         (hosts: ["gitlab.com", "git.example.fr"], others: Set<String>()),
         (hosts: ["github.com"], others: Set<String>()),
     ])
