@@ -257,7 +257,12 @@ struct ComposerTextEditor: NSViewRepresentable {
 
         // Compared as the draft rather than as the string the view is holding: a chip is one
         // character there and a whole path here, and it is the draft the two have to agree about.
-        let replaced = ComposerChipText.draft(of: Self.committed(in: textView)) != text
+        let replaced = ComposerTextUpdate.shouldReplace(
+            previous: context.coordinator.lastReceivedText,
+            incoming: text,
+            displayed: ComposerChipText.draft(of: Self.committed(in: textView))
+        )
+        context.coordinator.lastReceivedText = text
         let rewritten = refaced || replaced
         if rewritten {
             if replaced { context.coordinator.endDictation(in: textView) }
@@ -318,6 +323,9 @@ struct ComposerTextEditor: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: ComposerTextEditor
+        /// Only updated on receipt from SwiftUI, not when AppKit reports an edit. A caret update
+        /// can arrive through the embedded hosting graph with the previous text still attached.
+        var lastReceivedText: String
         /// The caret as the view last spoke it, so `updateNSView` can tell a binding echoing the
         /// view back from a programmatic move it still has to apply.
         var lastReportedCaret: Int?
@@ -326,6 +334,7 @@ struct ComposerTextEditor: NSViewRepresentable {
 
         init(_ parent: ComposerTextEditor) {
             self.parent = parent
+            lastReceivedText = parent.text
         }
 
         /// An update can precede attachment to a window, even from a SwiftUI task. Retry the
