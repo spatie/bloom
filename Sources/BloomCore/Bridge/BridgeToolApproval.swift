@@ -201,8 +201,9 @@ public enum BridgeToolApproval {
         // defaults or explicit composer choices and adds a visible, restorable chat; a first
         // message starts a turn only in the caller's own workspace, permission and work modes, beside no
         // other working chat, which is `ChatCreateTool.messageOrder`. Closing
-        // refuses a turn in flight and the last top-level chat, and keeps the transcript in
-        // Recently Closed. Renaming changes only its visible label and returns the previous one.
+        // refuses another chat's turn in flight and the last top-level chat, waits for the end of
+        // the asking chat's own turn, and keeps the transcript in Recently Closed. Renaming
+        // changes only its visible label and returns the previous one.
         // Together an unattended agent can put a fresh backend in an existing worktree without
         // destroying either the worktree or the conversation it replaces.
         "chat_create",
