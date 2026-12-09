@@ -52,13 +52,13 @@ enum WindowRoles {
 private struct WindowRoleMarker: ViewModifier {
     let role: WindowDismissal.Role
 
-    @State private var window: NSWindow?
+    @State private var hostWindow = WeakWindow()
 
     func body(content: Content) -> some View {
         content
-            .background(WindowAccessor(window: $window))
-            .onChange(of: window, initial: true) { _, _ in
-                guard let window else { return }
+            .background(WindowAccessor(window: $hostWindow))
+            .onChange(of: hostWindow, initial: true) { _, _ in
+                guard let window = hostWindow.window else { return }
                 WindowRoles.mark(window, as: role)
             }
     }

@@ -27,7 +27,7 @@ import BloomCore
 struct WindowTitle: ViewModifier {
     let app: AppModel
 
-    @State private var window: NSWindow?
+    @State private var hostWindow = WeakWindow()
 
     private var title: WindowTitleParts {
         if app.selection == .mail { return WindowTitleParts(name: "Incoming mails") }
@@ -47,15 +47,15 @@ struct WindowTitle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(WindowAccessor(window: $window))
+            .background(WindowAccessor(window: $hostWindow))
             // Two triggers, because either half can arrive first: the window is attached one pass
             // after the view exists, and the selection changes for the rest of the launch.
             .onChange(of: title, initial: true) { _, value in apply(value) }
-            .onChange(of: window, initial: true) { _, _ in apply(title) }
+            .onChange(of: hostWindow, initial: true) { _, _ in apply(title) }
     }
 
     private func apply(_ title: WindowTitleParts) {
-        guard let window else { return }
+        guard let window = hostWindow.window else { return }
         let value = title.full
         window.title = value
         // Cleared rather than merely never set. A window restored from a previous launch, or one
