@@ -125,6 +125,8 @@ public enum ChatCreateOutcome: Sendable, Equatable {
 /// What happened when the app was asked to close a chat in a workspace.
 public enum ChatCloseOutcome: Sendable, Equatable {
     case closed(BridgeChatSummary)
+    /// The asking chat's own close, booked to run once its turn has ended.
+    case requested(BridgeChatSummary)
     case refused(String)
 }
 
@@ -138,7 +140,7 @@ public enum ChatRenameOutcome: Sendable, Equatable {
 /// per session, the tab arrangement and the active chat. Writing the row from a bridge handler
 /// would leave all three out of sync.
 public typealias ChatCreating = @Sendable (WorkspaceID, ChatCreateOrder) async -> ChatCreateOutcome
-public typealias ChatClosing = @Sendable (WorkspaceID, SessionID) async -> ChatCloseOutcome
+public typealias ChatClosing = @Sendable (WorkspaceID, SessionID, _ isAskingChat: Bool) async -> ChatCloseOutcome
 public typealias ChatRenaming =
     @Sendable (WorkspaceID, SessionID, String) async -> ChatRenameOutcome
 
@@ -147,25 +149,118 @@ public typealias ChatRenaming =
 /// This is separate from `SessionClosure`, which decides when the app asks for confirmation.
 /// A self-approved bridge call has nobody to ask, so it refuses instead. Leaving one chat behind
 /// is also what makes the two calls a handover rather than a way to empty another workspace.
+///
+/// The asking chat is always mid turn, so its own close waits for that turn to end, as
+/// `workspace_archive` does for its own workspace.
 public enum BridgeChatClosure {
-    public static func refusal(
-        title: String,
-        isRunning: Bool,
-        otherTopLevelChats: Int
-    ) -> String? {
-        if isRunning {
+    public struct Request: Sendable, Equatable {
+        public let title: String
+        public let isRunning: Bool
+        public let isAskingChat: Bool
+        public let isTerminalChat: Bool
+        public let otherTopLevelChats: Int
+
+        public init(
+            title: String, isRunning: Bool, isAskingChat: Bool = false,
+            isTerminalChat: Bool = false, otherTopLevelChats: Int
+        ) {
+            self.title = title
+            self.isRunning = isRunning
+            self.isAskingChat = isAskingChat
+            self.isTerminalChat = isTerminalChat
+            self.otherTopLevelChats = otherTopLevelChats
+        }
+    }
+
+    public enum Verdict: Sendable, Equatable {
+        case closeNow
+        case closeAfterTurn
+        case refused(String)
+    }
+
+    public static func verdict(_ request: Request) -> Verdict {
+        if request.isAskingChat, let refusal = askingChatRefusal(request) { return .refused(refusal) }
+        if request.isRunning, !request.isAskingChat {
+            return .refused("""
+                The chat '\(request.title)' is still working, so Bloom did not close it. Wait for the \
+                turn to finish or stop it in the app.
+                """)
+        }
+        if request.otherTopLevelChats <= 0 {
+            return .refused(request.isAskingChat
+                ? """
+                    This is the workspace's last top-level chat, so Bloom will not close it. To \
+                    finish with the workspace, call workspace_archive. To hand over, call \
+                    chat_create first.
+                    """
+                : """
+                    That is the workspace's last top-level chat. Call chat_create first, then close \
+                    this one.
+                    """)
+        }
+        return request.isRunning ? .closeAfterTurn : .closeNow
+    }
+
+    private static func askingChatRefusal(_ request: Request) -> String? {
+        // A terminal chat's turn ends in its terminal, where no booking would ever be run.
+        if request.isTerminalChat {
             return """
-                The chat '\(title)' is still working, so Bloom did not close it. Wait for the turn \
-                to finish or stop it in the app.
+                This chat runs in a terminal, where Bloom does not see its turn end, so it cannot \
+                close itself. Ask the owner to close it.
                 """
         }
-        if otherTopLevelChats <= 0 {
-            return """
-                That is the workspace's last top-level chat. Call chat_create first, then close \
-                this one.
-                """
+        // Stopped while the call was in flight: closing now would contradict the Stop.
+        if !request.isRunning {
+            return "Your turn was stopped, so Bloom did not close this chat."
         }
         return nil
+    }
+
+    /// What the app knows when the turn that booked a close has ended.
+    public struct TurnEnd: Sendable, Equatable {
+        public let wasStopped: Bool
+        public let failed: Bool
+        public let isAwaitingLimitResume: Bool
+        /// A new turn, or an agent this chat started with agent_start, is still working.
+        public let isWorking: Bool
+        public let hasQueuedMessages: Bool
+        public let otherTopLevelChats: Int
+
+        public init(
+            wasStopped: Bool = false, failed: Bool = false, isAwaitingLimitResume: Bool = false,
+            isWorking: Bool = false, hasQueuedMessages: Bool = false, otherTopLevelChats: Int
+        ) {
+            self.wasStopped = wasStopped
+            self.failed = failed
+            self.isAwaitingLimitResume = isAwaitingLimitResume
+            self.isWorking = isWorking
+            self.hasQueuedMessages = hasQueuedMessages
+            self.otherTopLevelChats = otherTopLevelChats
+        }
+    }
+
+    public enum BookedClose: Sendable, Equatable {
+        case close
+        /// The owner stepped in, so this is news rather than something to act on.
+        case dropped(String)
+        /// Something the owner may want to see to: the chat stays open.
+        case refused(String)
+    }
+
+    /// Whether a chat's own booked close goes ahead, with the reason written for the owner,
+    /// because the agent that asked has no turn left to hear it.
+    public static func atTurnEnd(_ end: TurnEnd) -> BookedClose {
+        if end.wasStopped { return .dropped("You stopped that turn, so it stays open.") }
+        if end.failed { return .refused("Its turn failed, so it stays open for you to see why.") }
+        if end.isAwaitingLimitResume {
+            return .refused("It hit the usage limit and is waiting to resume, so it stays open.")
+        }
+        if end.isWorking {
+            return .refused("It, or an agent it started, is still working, so it stays open.")
+        }
+        if end.hasQueuedMessages { return .refused("A message is queued for it, so it stays open.") }
+        if end.otherTopLevelChats <= 0 { return .refused("It is the workspace's last chat, so it stays open.") }
+        return .close
     }
 }
 
@@ -474,7 +569,8 @@ public struct ChatCreateTool: BridgeToolHandling {
     }
 }
 
-/// `chat_close`: close an idle top-level chat while preserving it in Recently Closed.
+/// `chat_close`: close an idle top-level chat, or the asking one once its turn ends, while
+/// preserving it in Recently Closed.
 public struct ChatCloseTool: BridgeToolHandling {
     private let close: ChatClosing
 
@@ -494,9 +590,15 @@ public struct ChatCloseTool: BridgeToolHandling {
             else. A client that is not working in a workspace must pass it. Use chat_list with the \
             same workspace to discover chat ids and disambiguate shared titles.
 
-            It refuses a chat whose agent is working and refuses the workspace's last top-level \
-            chat. For a handover, call chat_create first, then close the old chat. Subagent chats \
-            are managed with agent_stop instead.
+            You can close your own chat, the one chat_list marks 'current'. You are still running, \
+            so that call is a request: Bloom closes the chat once your turn has ended. Say \
+            everything you have to say in this same turn, because there will not be another one, \
+            and do not report the chat as closed.
+
+            It refuses any other chat whose agent is working, and the workspace's last top-level \
+            chat, your own included: to finish with the workspace, use workspace_archive. For a \
+            handover, call chat_create first, then close the old chat. Subagent chats are managed \
+            with agent_stop instead.
             """,
         inputSchema: .object([
             "type": .string("object"),
@@ -535,9 +637,14 @@ public struct ChatCloseTool: BridgeToolHandling {
             case .refused(let refusal): return .failure(refusal)
             }
 
-            switch await close(workspaceID, session.id) {
+            let isAskingChat = identity.role == .workspace && identity.sessionID == session.id
+            switch await close(workspaceID, session.id, isAskingChat) {
             case .closed(let summary):
                 return .json(summary.json)
+            case .requested(let summary):
+                var answer = summary.json.objectValue ?? [:]
+                answer["note"] = .string(Self.requestedNote)
+                return .json(.object(answer))
             case .refused(let refusal):
                 return .failure(refusal)
             }
@@ -545,6 +652,15 @@ public struct ChatCloseTool: BridgeToolHandling {
             return .failure("Bloom could not close the chat: \(error.localizedDescription)")
         }
     }
+
+    /// Says "requested" because a model that reads the close as done tells the owner so.
+    static let requestedNote = """
+        Closing this chat is requested, not done. Bloom closes it when this turn ends, unless the \
+        turn is stopped or fails, or a queued message or an agent you started still needs it; if \
+        it cannot, the owner is told why. The transcript stays in Recently Closed. This is your \
+        last turn in this chat, so finish what you have to say now, and do not report the chat as \
+        closed.
+        """
 }
 
 /// `chat_rename`: rename a top-level chat in this workspace or another one the caller names.
