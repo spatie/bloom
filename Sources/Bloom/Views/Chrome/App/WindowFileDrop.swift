@@ -80,19 +80,19 @@ private struct RoutedFileDrop: ViewModifier {
     /// The window this view is in, rather than the key one: a drag from Finder arrives while Bloom
     /// is not the active application, and then nothing is key. It is also what tells a sidebar
     /// from a sheet.
-    @State private var window: NSWindow?
+    @State private var hostWindow = WeakWindow()
 
     func body(content: Content) -> some View {
         content
-            .background { WindowAccessor(window: $window) }
+            .background { WindowAccessor(window: $hostWindow) }
             .onDrop(of: Self.types, isTargeted: $isTargeted) { _ in
-                relay.perform(NSPasteboard(name: .drag), in: window, at: nil)
+                relay.perform(NSPasteboard(name: .drag), in: hostWindow.window, at: nil)
             }
             .onDisappear { relay.exited() }
-            .onChange(of: window) { _, window in relay.windowChanged(to: window) }
+            .onChange(of: hostWindow) { _, hostWindow in relay.windowChanged(to: hostWindow.window) }
             .onChange(of: isTargeted) { _, isOver in
                 if isOver {
-                    _ = relay.entered(NSPasteboard(name: .drag), in: window, at: nil)
+                    _ = relay.entered(NSPasteboard(name: .drag), in: hostWindow.window, at: nil)
                 } else {
                     relay.exited()
                 }

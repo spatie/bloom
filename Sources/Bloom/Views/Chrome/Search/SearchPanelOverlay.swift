@@ -19,13 +19,13 @@ struct SearchPanelOverlay: ViewModifier {
     let app: AppModel
     @Bindable var panel: SearchPanelModel
 
-    @State private var window: NSWindow?
+    @State private var hostWindow = WeakWindow()
     @State private var host: SearchPanelOverlayHost?
 
     func body(content: Content) -> some View {
         content
-            .background(WindowAccessor(window: $window))
-            .onChange(of: window, initial: true) { _, _ in syncHost() }
+            .background(WindowAccessor(window: $hostWindow))
+            .onChange(of: hostWindow, initial: true) { _, _ in syncHost() }
             // Home's list must not take the keyboard off a field somebody is typing in, and this
             // is the flag it reads. The panel's field is a field in the window exactly as the
             // toolbar's was. See `HomeListKeyboard`.
@@ -62,7 +62,7 @@ struct SearchPanelOverlay: ViewModifier {
     /// keep blocking controls throughout the window.
     /// The autoresizing mask keeps the host sized through resize, zoom and full screen changes.
     private func syncHost() {
-        guard panel.isOpen, let window, let frame = window.contentView?.superview else {
+        guard panel.isOpen, let window = hostWindow.window, let frame = window.contentView?.superview else {
             host?.removeFromSuperview()
             host = nil
             return
