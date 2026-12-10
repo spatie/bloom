@@ -213,4 +213,23 @@ struct ProfileUsageLayoutTests {
         #expect(groups[1].profiles[0].usage.account?.plan == "Pro 20x")
         #expect(groups[1].profiles[0].section.visible.isEmpty)
     }
+
+    @Test("Readings follow a rename, a removal and the order in Settings without a new poll")
+    func relabelsReadingsToCurrentProfiles() {
+        let azur = AgentAccountProfile(kind: .claudeCode, name: "Azur")
+        let removed = AgentAccountProfile(kind: .claudeCode, name: "Gone")
+        let fresh = AgentAccountProfile(kind: .codex, name: "Fresh")
+        let quota = usageQuota(.claudeCode, "five_hour", 0.4)
+        let readings = [
+            ProfileUsage(profile: removed, quotas: [quota]),
+            ProfileUsage(profile: azur, quotas: [quota]),
+        ]
+        var renamed = azur
+        renamed.name = "recrutement"
+
+        let relabelled = ProfileUsage.relabelled(readings, to: [fresh, renamed])
+
+        #expect(relabelled.map(\.profile) == [renamed])
+        #expect(relabelled.first?.quotas == [quota])
+    }
 }

@@ -536,6 +536,7 @@ final class AppModel {
     private(set) var workspaceMessagesRevision = 0
     private var quotaPollTask: Task<Void, Never>?
     private var profileQuotaTask: Task<Void, Never>?
+    private var accountProfilesTask: Task<Void, Never>?
     private var lastProfileQuotaAskAt: Date?
     /// When the one asker last went out, and whether it is still out. Together they are what
     /// makes it one asker: every route into `askForQuotas` reads both, so a background poll, a
@@ -682,6 +683,7 @@ final class AppModel {
         startObservingWorkspaceMessages()
         startObservingQuotas()
         startPollingQuotas()
+        startObservingAccountProfiles()
         // After the poll has started, because a restored wait goes on a usage reading.
         limitResumeRestoreTask = Task { await restoreLimitResumes() }
         // Looks for a Mailpit and keeps the app-wide Mail destination fed.
@@ -790,6 +792,8 @@ final class AppModel {
         quotaPollTask = nil
         profileQuotaTask?.cancel()
         profileQuotaTask = nil
+        accountProfilesTask?.cancel()
+        accountProfilesTask = nil
         identityTask?.cancel()
         identityTask = nil
         iconSearchTask?.cancel()
@@ -1008,11 +1012,19 @@ final class AppModel {
             )
             guard !Task.isCancelled,
                   let current = try? await store.agentAccountProfiles() else { return }
-            let byID = Dictionary(uniqueKeysWithValues: readings.map { ($0.id, $0) })
-            self?.profileUsage = current.compactMap { profile in
-                guard var reading = byID[profile.id] else { return nil }
-                reading.profile = profile
-                return reading
+            self?.profileUsage = ProfileUsage.relabelled(readings, to: current)
+        }
+    }
+
+    /// A rename or a removal in Settings reaches the usage menu now rather than at the next poll,
+    /// which only asks once a minute.
+    private func startObservingAccountProfiles() {
+        accountProfilesTask?.cancel()
+        accountProfilesTask = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: .bloomAgentProfilesChanged) {
+                guard let self, let store,
+                      let profiles = try? await store.agentAccountProfiles() else { continue }
+                profileUsage = ProfileUsage.relabelled(profileUsage, to: profiles)
             }
         }
     }
