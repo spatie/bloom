@@ -27,21 +27,23 @@ extension Store {
     /// workspace and the whole payload rather than the base64. On the owner's database the large
     /// results without an image were 27 MB against 1.8 GB with one. Which workspaces count is
     /// exact, so a workspace whose only large results are files read, or whose images are gone,
-    /// offers nothing. The `EXISTS` stops at the first image it finds, so the payloads opened each
-    /// time Archived is shown are the large ones without an image plus one per workspace.
+    /// offers nothing. The `EXISTS` is in `HAVING` so it runs once per workspace and stops at the
+    /// first image: the payloads opened each time Archived is shown are the large ones without an
+    /// image plus one per workspace. In `WHERE` it ran once per large result: 76 s on a test
+    /// database with 3,000 of them, where this takes 21 ms on a similar one.
     public func archivedImageWeights() throws -> [ArchivedImageCleanup.Weight] {
         try db.query("""
             SELECT w.id AS wid, w.archived_at AS archived_at, SUM(length(m.payload)) AS bytes
             \(Self.archivedLargeToolResultsSQL)
-              AND EXISTS (
+            GROUP BY w.id
+            HAVING EXISTS (
                 SELECT 1 FROM sessions s2
                 JOIN messages m INDEXED BY messages_session_size ON m.session_id = s2.id
                 WHERE s2.workspace_id = w.id
                   AND m.kind = 'toolResult'
                   AND length(m.payload) >= \(ArchivedImageCleanup.minimumPayloadBytes)
                   AND \(Self.holdsImageBytesSQL)
-              )
-            GROUP BY w.id
+            )
             """).compactMap { row in
             guard let id = row.string("wid"), let archivedAt = row.date("archived_at") else { return nil }
             return ArchivedImageCleanup.Weight(

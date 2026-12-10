@@ -91,6 +91,20 @@ struct ArchivedImageCleanupTests {
         #expect(try await store.archivedImageMessageIDs(archivedBefore: Date()).isEmpty)
     }
 
+    @Test("a stripped row can no longer be found by its base64")
+    func storeReindexesStrippedRows() async throws {
+        let store = try makeTestStore("archive-images-search")
+        let repo = try await store.upsert(Repo(name: "r", path: "/tmp/r"))
+        let session = try await archivedSession(store, repo: repo, name: "searched", daysAgo: 40)
+        let base64 = String(repeating: "imagemarker/", count: Self.imageBytes / 12)
+        try await store.appendNext(sessionID: session, kind: .toolResult, payload: Data(Self.toolResult(base64: base64).utf8))
+        #expect(try await !store.searchTranscripts("imagemarker").isEmpty)
+
+        let ids = try await store.archivedImageMessageIDs(archivedBefore: Date())
+        #expect(try await store.stripImages(messageIDs: ids) == 1)
+        #expect(try await store.searchTranscripts("imagemarker").isEmpty)
+    }
+
     /// The bytes the store wrote back, decoded the way the transcript decodes them, against the
     /// original. `raw` is the one field allowed to differ.
     @Test("a stripped row decodes to the same tool result it was")
