@@ -21,6 +21,21 @@ extension Store {
         }
     }
 
+    /// Lets transcript sizes be read without reading transcripts. `archivedFootprints` sums
+    /// `length(payload)` per session and `archivedImageWeights` filters on `kind` and the length,
+    /// both out of this index alone. Without it the sum visited every message row, which on a
+    /// 5.4 GB database with a million messages measured 4.5 s warm and 10.8 s cold, with the store
+    /// actor answering nothing else.
+    ///
+    /// On every open rather than as a numbered migration, because an index changes no query's
+    /// answer and a numbered step would stamp the database past every build without it, which
+    /// then refuses to open it. Building it reads the table once, on the first open that lacks it.
+    nonisolated static func addMessageSizeIndex(_ db: SQLiteDatabase) throws {
+        try db.execute(
+            "CREATE INDEX IF NOT EXISTS messages_session_size ON messages(session_id, kind, length(payload));"
+        )
+    }
+
     // MARK: - Migrations
 
     /// What a migration refuses to finish over.

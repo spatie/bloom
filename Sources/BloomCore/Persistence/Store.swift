@@ -127,6 +127,7 @@ public actor Store {
         self.path = path
         self.db = try SQLiteDatabase(path: path)
         try Self.migrate(db)
+        try Self.addMessageSizeIndex(db)
         try db.transaction { try Self.seedOceans(db) }
     }
 
