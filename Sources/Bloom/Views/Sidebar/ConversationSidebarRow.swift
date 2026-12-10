@@ -60,6 +60,7 @@ struct ConversationSidebarRow: View {
             Button(app.ask.pinnedConversations.contains(chat.id) ? "Unpin" : "Pin to Top") {
                 Task { await app.ask.togglePin(chat.id) }
             }
+            ConversationOnHoldItem(id: chat.id, app: app)
             Menu("Colour") {
                 Button("None") { Task { await app.ask.setColour(nil, for: chat.id) } }
                 ForEach(WorkspaceColour.all) { colour in
