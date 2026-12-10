@@ -93,7 +93,8 @@ struct WorkspaceReferencesBand: View {
         Button {
             showList(adding: true)
         } label: {
-            Image(systemName: "plus")
+            // A note with a plus rather than a bare plus, which next to a composer reads as "new chat".
+            Image(systemName: "note.text.badge.plus")
                 .imageScale(.small)
                 .frame(width: Self.height, height: Self.height)
                 .contentShape(Rectangle())

@@ -48,6 +48,8 @@ struct WorkspaceReferencesPopover: View {
                 Text("Never keep a password here: note where the secret is kept instead.")
                     .font(Typo.micro)
                     .foregroundStyle(Palette.textTertiary)
+                    // Wraps rather than truncating: the popover's width is fixed.
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(Metrics.gutter)
