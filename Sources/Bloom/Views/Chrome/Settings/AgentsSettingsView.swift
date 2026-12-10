@@ -28,6 +28,9 @@ struct AgentsSettingsView: View {
     @State private var accountError: String?
     @State private var accountToRemove: AgentAccountProfile?
     @State private var showsRemoveConfirmation = false
+    @State private var accountToRename: AgentAccountProfile?
+    @State private var renameDraft = ""
+    @State private var showsRenamePrompt = false
     @State private var pathDraft = ""
     /// Which agent `pathDraft` belongs to. `selection` has already moved on by the time the
     /// change handler runs, so committing against it would file one agent's path under another.
@@ -110,6 +113,15 @@ struct AgentsSettingsView: View {
         } message: {
             Text("Bloom will delete the local sign-in files for \(accountToRemove?.name ?? "this account"). This cannot be undone.")
         }
+        .alert("Rename account", isPresented: $showsRenamePrompt) {
+            TextField("Account name", text: $renameDraft)
+            Button("Rename") {
+                guard let accountToRename else { return }
+                Task { await renameAccount(accountToRename) }
+            }
+            .disabled(renameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) { accountToRename = nil }
+        }
         // A click on the pane's empty space does not take the focus on macOS, so the path was
         // applied only on Return or on leaving the tab. Any click outside the field ends editing,
         // which commits it through `isEditingPath`.
@@ -181,6 +193,11 @@ struct AgentsSettingsView: View {
                     Spacer()
                     Button("Sign in…") { signIn(profile, status: status) }
                         .disabled(status.executablePath == nil)
+                    Button("Rename…") {
+                        accountToRename = profile
+                        renameDraft = profile.name
+                        showsRenamePrompt = true
+                    }
                     Button("Remove…", role: .destructive) {
                         accountToRemove = profile
                         showsRemoveConfirmation = true
@@ -375,6 +392,21 @@ struct AgentsSettingsView: View {
             accountError = "An account with that name already exists."
         } catch {
             accountError = "Could not create the account."
+        }
+    }
+
+    private func renameAccount(_ profile: AgentAccountProfile) async {
+        defer { accountToRename = nil }
+        guard let store = app.store else { return }
+        do {
+            _ = try await store.renameAgentAccountProfile(id: profile.id, to: renameDraft)
+            accountProfiles = try await store.agentAccountProfiles()
+            accountError = nil
+            NotificationCenter.default.post(name: .bloomAgentProfilesChanged, object: nil)
+        } catch AgentAccountProfileError.duplicateName {
+            accountError = "An account with that name already exists."
+        } catch {
+            accountError = "Could not rename the account."
         }
     }
 
