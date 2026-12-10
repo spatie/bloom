@@ -65,6 +65,11 @@ public struct BridgeToolbox: Sendable {
         // sidebar hears about it through the store's update hook, the way it hears about a rename
         // typed into the row itself. See `WorkspaceRenameTool`.
         WorkspaceRenameTool(),
+        // Rows in `workspace_references` only; the band hears through the update hook.
+        WorkspaceReferenceListTool(),
+        WorkspaceReferenceAddTool(),
+        WorkspaceReferenceUpdateTool(),
+        WorkspaceReferenceRemoveTool(),
         // A quick prompt is a row in `quick_prompt` and nothing else, so all four reach the store
         // directly and none of them needs a seam into the window: the panel finds out through the
         // update hook, the way it would about a write made anywhere else. See `QuickPromptCall`.

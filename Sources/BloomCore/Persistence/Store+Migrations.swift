@@ -1056,6 +1056,51 @@ extension Store {
                 }
                 try db.execute(Self.oneProjectCheckoutIndex)
             },
+
+            // Links a workspace's work keeps pointing at. See `WorkspaceReference`. Its own table,
+            // like `workspace_notes`, so an agent's write cannot race the workspace row's writers.
+            sql("""
+            CREATE TABLE IF NOT EXISTS workspace_references (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL,
+                url TEXT,
+                detail TEXT NOT NULL DEFAULT '',
+                dedup_key TEXT NOT NULL,
+                source TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS workspace_references_key
+                ON workspace_references(workspace_id, dedup_key);
+            """),
+
+            // A removed reference is kept until restored or pruned. Guarded: `ADD COLUMN` has no
+            // `IF NOT EXISTS`, and the store's tests replay migrations.
+            { db in
+                let names = Set(
+                    try db.query("PRAGMA table_info(workspace_references);").compactMap { $0.string("name") }
+                )
+                if !names.contains("removed_at") {
+                    try db.execute("ALTER TABLE workspace_references ADD COLUMN removed_at REAL;")
+                }
+                if !names.contains("removed_by") {
+                    try db.execute("ALTER TABLE workspace_references ADD COLUMN removed_by TEXT;")
+                }
+            },
+
+            // The owner's order for the band. Zero for existing rows, which then keep kind order.
+            { db in
+                let names = Set(
+                    try db.query("PRAGMA table_info(workspace_references);").compactMap { $0.string("name") }
+                )
+                if !names.contains("sort_order") {
+                    try db.execute(
+                        "ALTER TABLE workspace_references ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;"
+                    )
+                }
+            },
         ]
 
         let current = Int(try db.readUserVersion())

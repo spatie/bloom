@@ -68,6 +68,9 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let model {
+                WorkspaceReferencesBand(model: model)
+            }
             if let destinationLabel {
                 ComposerDestinationStrip(
                     label: destinationLabel,
