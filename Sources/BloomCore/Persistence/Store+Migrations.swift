@@ -21,6 +21,21 @@ extension Store {
         }
     }
 
+    /// Lets transcript sizes be read without reading transcripts. `archivedFootprints` sums
+    /// `length(payload)` per session and `archivedImageWeights` filters on `kind` and the length,
+    /// both out of this index alone. Without it the sum visited every message row, which on a
+    /// 5.4 GB database with a million messages measured 4.5 s warm and 10.8 s cold, with the store
+    /// actor answering nothing else.
+    ///
+    /// On every open rather than as a numbered migration, because an index changes no query's
+    /// answer and a numbered step would stamp the database past every build without it, which
+    /// then refuses to open it. Building it reads the table once, on the first open that lacks it.
+    nonisolated static func addMessageSizeIndex(_ db: SQLiteDatabase) throws {
+        try db.execute(
+            "CREATE INDEX IF NOT EXISTS messages_session_size ON messages(session_id, kind, length(payload));"
+        )
+    }
+
     // MARK: - Migrations
 
     /// What a migration refuses to finish over.
@@ -523,8 +538,9 @@ extension Store {
             // makes "a message exists but is not searchable" a state the database cannot be in.
             // The DELETE is a trigger, because deleting by rowid needs no Swift at all and
             // archiving a workspace removes its messages through a foreign key cascade that no
-            // Swift of Bloom's is on the stack for. There is no UPDATE trigger because a message
-            // row`s payload is never rewritten; only `seq` is, by the migration above.
+            // Swift of Bloom's is on the stack for. There is no UPDATE trigger because the one
+            // place a payload is rewritten, `stripImages`, indexes the row again itself; `seq`
+            // is rewritten too, by the migration above, and is not indexed.
             //
             // `porter` on top of `unicode61` so that searching for "worked" finds "working". The
             // stemmer is applied to the query as well as the text, so the two always agree.
