@@ -16,19 +16,28 @@ extension TranscriptModel {
             await drain()
             return
         }
+        // Anything said meanwhile replaces the continuation, as it does in `submit`.
+        guard pendingDeliveries.isEmpty else {
+            await drain()
+            return
+        }
         await submit(LimitResume.prompt)
     }
 
+    /// The backgrounded commands the switch stops along with the old process.
+    var commandsStoppedByAccountSwitch: Int { subagents.runningCommands.count }
+
+    /// A backgrounded command does not count: it is stopped with the old process.
     private var isIdleForAccountSwitch: Bool {
         !isRunning && !isAwaitingPermission && sending == nil && pendingDeliveries.isEmpty
-            && !subagents.isAnythingRunning
+            && !subagents.isWorking
     }
 
     private func moveThread(to candidate: AccountSwitchCandidate) async -> Bool {
         guard let store = accountSwitchStore, let threadID = session.agentSessionID,
               !isSwitchingAccount else { return false }
         guard isIdleForAccountSwitch else {
-            refuseSwitch(to: candidate, because: "The chat is still busy. Try again once it has stopped.")
+            refuseSwitch(to: candidate, because: "The chat is still busy, or a message is still waiting to be sent.")
             return false
         }
         isSwitchingAccount = true
@@ -37,8 +46,8 @@ extension TranscriptModel {
         let paused = limitResumeWatch.watching
         limitResumeWatch.cancel()
         // The old process must be gone before the copy, or it could write to the old thread after.
-        guard await releaseIdleProvider() else {
-            refuseSwitch(to: candidate, because: "The agent is still working.", resuming: paused)
+        guard await releaseProviderStoppingCommands() else {
+            refuseSwitch(to: candidate, because: "The agent has not stopped yet. Try again in a moment.", resuming: paused)
             return false
         }
         do {
