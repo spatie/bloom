@@ -87,6 +87,13 @@ struct QuotaOwnerTests {
         ])]
         #expect(ProfileUsage.applying(fresher, to: [team], over: held).first?.quotas.first?.measure == .fraction(0.4))
         #expect(ProfileUsage.applying(fresher, to: [], over: held).isEmpty)
+
+        // Settings order wins, and a profile the poll did not answer for is signed out.
+        let personal = AgentAccountProfile(kind: .claudeCode, name: "Personal")
+        let silent = AgentAccountProfile(kind: .claudeCode, name: "Silent")
+        let both = fresher + [ProfileUsage(profile: personal, quotas: [])]
+        let ordered = ProfileUsage.applying(both, to: [personal, silent, team], over: held)
+        #expect(ordered.map(\.profile.name) == ["Personal", "Team"])
     }
 
     /// A resume waiting on a login nobody has polled must keep checking, never see an allowance.

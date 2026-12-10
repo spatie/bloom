@@ -160,6 +160,10 @@ struct TurnFooterView: View {
                         )
                         .padding(.top, TranscriptLayout.tight)
                     }
+                    if closesTranscript, let transcript, transcript.offersAccountSwitch(after: result) {
+                        AccountSwitchMenu(transcript: transcript, hitWindow: limitHit?.window)
+                            .padding(.top, TranscriptLayout.tight)
+                    }
                     if closesTranscript, refusal == .signedOut, let transcript {
                         Button("Sign in…") { Task { await transcript.requestSignIn() } }
                             .buttonStyle(.bordered)
