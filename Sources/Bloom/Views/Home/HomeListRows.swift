@@ -22,11 +22,12 @@ struct HomeListRows<WorkspaceRow: View, ConversationRow: View>: View, Equatable 
     @ViewBuilder let workspaceRow: (HomeRow) -> WorkspaceRow
     @ViewBuilder let conversationRow: (Session) -> ConversationRow
 
-    /// Out of sight nothing is drawn, so two hidden lists are the same list. Showing it again
-    /// changes `isPresented`, and `HomeView` rebuilds the groups on arrival.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        guard lhs.state.isPresented || rhs.state.isPresented else { return true }
-        return lhs.state == rhs.state && lhs.groups == rhs.groups
+        HomeListRowsDiff.isUnchanged(
+            wasPresented: lhs.state.isPresented, isPresented: rhs.state.isPresented
+        ) {
+            lhs.state == rhs.state && lhs.groups == rhs.groups
+        }
     }
 
     var body: some View {
