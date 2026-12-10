@@ -57,6 +57,35 @@ struct AgentAccountProfileTests {
         #expect(previewedOnceBound?.id == second.id)
     }
 
+    @Test("Moving a chat to another account rebinds it, and back to the default login")
+    func rebindsSession() async throws {
+        let store = try makeTestStore("agent-account-rebind")
+        let repo = try await store.upsert(Repo(name: "client", path: TestScratch.unique("repo")))
+        let workspace = try await store.upsert(Workspace(
+            repoID: repo.id, name: "work", branch: "work", path: TestScratch.unique("work"),
+            baseBranch: "main"
+        ))
+        let session = try await store.upsert(Session(workspaceID: workspace.id, title: "Chat"))
+        let spent = try await store.createAgentAccountProfile(kind: .claudeCode, name: "Spent")
+        let spare = try await store.createAgentAccountProfile(kind: .claudeCode, name: "Spare")
+        let codex = try await store.createAgentAccountProfile(kind: .codex, name: "Codex")
+        try await store.setDefaultAccount(spent.id, for: repo.id, kind: .claudeCode)
+        _ = try await store.accountForLaunch(session: session)
+
+        try await store.bindAccount(spare.id, to: session)
+        let moved = try await store.accountForLaunch(session: session)
+        try await store.bindAccount(nil, to: session)
+        let backToDefault = try await store.accountForLaunch(session: session)
+
+        #expect(moved?.id == spare.id)
+        #expect(backToDefault == nil)
+        await #expect(throws: AgentAccountProfileError.self) {
+            try await store.bindAccount(codex.id, to: session)
+        }
+        // The project default is untouched, so new chats still start on it.
+        #expect(try await store.defaultAccount(for: repo.id, kind: .claudeCode) == spent.id)
+    }
+
     @Test("Profiles isolate their home and inherited API key")
     func environment() {
         let environment = AgentAccountEnvironment.applying(

@@ -201,7 +201,7 @@ extension Store {
     public func accountForLaunch(session: Session) throws -> AgentAccountProfile? {
         guard let choice = try accountChoice(for: session) else { return nil }
         if !choice.isBound {
-            try setSetting(choice.key, choice.profileID?.rawValue ?? "system")
+            try setSetting(choice.key, choice.profileID?.rawValue ?? Self.systemAccount)
         }
         return try profile(choice.profileID, kind: session.agentKind)
     }
@@ -215,9 +215,27 @@ extension Store {
         return try profile(choice.profileID, kind: session.agentKind)
     }
 
+    /// Moves a conversation to another account, nil being the CLI's own login. Its thread must
+    /// already be under that account's home (see `ClaudeThreadCopy`), or `--resume` finds nothing.
+    public func bindAccount(_ profileID: AgentAccountProfileID?, to session: Session) throws {
+        if let profileID {
+            guard try agentAccountProfiles().contains(where: {
+                $0.id == profileID && $0.kind == session.agentKind
+            }) else { throw AgentAccountProfileError.unknownProfile }
+        }
+        try setSetting(Self.sessionAccountKey(session.id), profileID?.rawValue ?? Self.systemAccount)
+    }
+
     /// The account a new chat of `kind` in this project would launch under.
     public func defaultAccountProfile(for repoID: RepoID, kind: AgentKind) throws -> AgentAccountProfile? {
         try profile(defaultAccount(for: repoID, kind: kind), kind: kind)
+    }
+
+    /// What a binding to the CLI's own login, rather than to a profile, is stored as.
+    private static let systemAccount = "system"
+
+    private static func sessionAccountKey(_ id: SessionID) -> String {
+        "agent.session.\(id.rawValue).account"
     }
 
     private struct AccountChoice {
@@ -229,9 +247,9 @@ extension Store {
     private func accountChoice(for session: Session) throws -> AccountChoice? {
         guard let workspaceID = session.workspaceID,
               let workspace = try workspace(id: workspaceID) else { return nil }
-        let key = "agent.session.\(session.id.rawValue).account"
+        let key = Self.sessionAccountKey(session.id)
         if let bound = try setting(key) {
-            let profileID = bound == "system" ? nil : AgentAccountProfileID(bound)
+            let profileID = bound == Self.systemAccount ? nil : AgentAccountProfileID(bound)
             return AccountChoice(key: key, profileID: profileID, isBound: true)
         }
         let profileID = session.agentSessionID == nil

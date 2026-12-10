@@ -78,7 +78,8 @@ final class AppModel {
     /// What each provider said about the account on the last ask: its plan and, for Codex, its
     /// balances. In memory rather than in the store, for the reason `AgentAccount` gives.
     private(set) var accounts: [AgentKind: AgentAccount] = [:]
-    /// Display-only readings for the separate homes configured in Settings > Agents.
+    /// Readings for the separate homes configured in Settings > Agents: the menu shows them, and a
+    /// chat running under one of them decides its limit resume and account switch on them.
     private(set) var profileUsage: [ProfileUsage] = []
 
     /// Selecting a workspace is the moment its live model should come into existence, rather than
@@ -981,6 +982,16 @@ final class AppModel {
 
     func quotas(for owner: QuotaOwner) -> [AgentQuota] {
         owner.quotas(system: quotas, profiles: profileUsage)
+    }
+
+    /// Every login of `kind` a chat could move to, as last read. See `AccountSwitch`.
+    func accountReadings(for kind: AgentKind) -> AccountReadings {
+        let system = quotas.filter { $0.provider == kind }
+        return AccountReadings(
+            system: system,
+            isSystemSignedIn: accounts[kind] != nil || !system.isEmpty,
+            profiles: profileUsage.filter { $0.profile.kind == kind }
+        )
     }
 
     func reloadQuotas() async {

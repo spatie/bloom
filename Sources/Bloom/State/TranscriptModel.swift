@@ -137,7 +137,7 @@ final class TranscriptModel {
     /// Where this chat's agent runs: its worktree, or the directory retained by its Ask tab.
     /// New Ask conversations use the folder chosen in Settings, with Bloom's own folder as fallback.
     let cwd: String
-    private unowned let app: AppModel
+    unowned let app: AppModel
     /// Where this conversation's file paths point, and which workspace a file chip opens into.
     /// One value rather than the whole workspace, because those two fields are all a row has ever
     /// read off it. See `TranscriptHome`.
@@ -285,6 +285,9 @@ final class TranscriptModel {
     let limitResumeWatch = LimitResumeWatch()
     /// Whether the turn running now was sent by the resume itself. See `LimitResume.armsByItself`.
     @ObservationIgnored private var isLimitResumeTurn = false
+    /// Holds the queue while the thread is copied to another login, so no turn starts under the
+    /// old one in between. See `TranscriptModel+AccountSwitch`.
+    var isSwitchingAccount = false
 
     var draft = ""
 
@@ -404,7 +407,8 @@ final class TranscriptModel {
     private var runner: (any SessionRunner)?
     /// The login this chat's turns run on, for routing what they report about allowances. `nil`
     /// until known: set when a runner is made, or looked up when a report or a resume needs it.
-    @ObservationIgnored private var quotaOwner: QuotaOwner?
+    /// Observed, so the account switch menu learns it.
+    private(set) var quotaOwner: QuotaOwner?
     @ObservationIgnored private var idleEvictionTask: Task<Void, Never>?
 
     func codexSubagentTranscript(for id: SubagentID) async -> SubagentTranscript? {
@@ -934,7 +938,12 @@ final class TranscriptModel {
         await app.recordQuotas(AgentQuotaAdapters.quotas(fromRateLimitEvent: raw), owner: owner)
     }
 
-    private func resolvedQuotaOwner() async -> QuotaOwner? {
+    /// After the chat's thread has moved to another login. See `TranscriptModel+AccountSwitch`.
+    func moveQuotaOwner(to profile: AgentAccountProfile?) {
+        quotaOwner = QuotaOwner(profile)
+    }
+
+    func resolvedQuotaOwner() async -> QuotaOwner? {
         if let quotaOwner { return quotaOwner }
         guard let store else { return nil }
         // Not `try?`: it would flatten the `nil` that means the system login into a failure.
@@ -944,6 +953,7 @@ final class TranscriptModel {
         do {
             profile = try await store.accountForLaunch(session: session)
         } catch {
+            Log.accounts.error("the chat's account could not be read: \(error.readableMessage, privacy: .public)")
             return nil
         }
         // Read again after the await: a runner made meanwhile knows the login for certain.
@@ -984,6 +994,7 @@ final class TranscriptModel {
     /// question the moment a running turn stopped holding the queue on two of the four backends:
     /// the tooltip went on offering to queue a message that was about to go straight out.
     var queuesNextMessage: Bool {
+        if isSwitchingAccount { return true }
         if history.isCapturing || history.isFinalisingTurn || (history.hasActiveTurn && !isRunning) { return true }
         if isRunning, session.interactionMode != activeInteractionMode { return true }
         return !Delivery.goesImmediately(
@@ -1025,7 +1036,7 @@ final class TranscriptModel {
     /// for at that moment, and both are covered by the queue simply sitting there, visibly, until
     /// somebody says something.
     func drain() async {
-        guard !usesInteractiveTerminal else { return }
+        guard !usesInteractiveTerminal, !isSwitchingAccount else { return }
         guard !isReconcilingPresentation else { return }
         guard !history.isCapturing, !history.isFinalisingTurn, !(history.hasActiveTurn && !isRunning) else { return }
         guard !isWorkspaceArchiving, !wasStoppedByHand, store != nil else { return }
@@ -1736,7 +1747,7 @@ final class TranscriptModel {
         return runner
     }
 
-    private var usesInteractiveTerminal: Bool {
+    var usesInteractiveTerminal: Bool {
         guard let workspaceID = session.workspaceID else { return false }
         CenterTabStore.shared.load(workspaceID: workspaceID)
         return CenterTabStore.shared.terminal(for: session.id, in: workspaceID) != nil
@@ -1808,8 +1819,11 @@ final class TranscriptModel {
 
     /// Lets the agent process go now, for a chat put on hold. The same guards as the idle policy,
     /// so a turn, a queued message or background work keeps it; the next message resumes it.
-    func releaseIdleProvider() async {
+    /// True when no agent process is left.
+    @discardableResult
+    func releaseIdleProvider() async -> Bool {
         await evictProvider(idleFor: .zero)
+        return runner == nil
     }
 
     private func evictProvider(idleFor duration: Duration) async {
