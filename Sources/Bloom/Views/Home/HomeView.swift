@@ -302,21 +302,23 @@ struct HomeView: View {
     /// window that already has one. `HomeRowBackground` is painted over it.
     private var list: some View {
         List(selection: $selected) {
-            ForEach(mixedGroups) { group in
-                Section {
-                    HomeGroupHeading(title: group.title)
-                        .listRowInsets(Self.rowInsets)
-                        .listRowBackground(Color.clear)
-                        .selectionDisabled()
-
-                    ForEach(group.items) { item in
-                        switch item {
-                        case .workspace(let row): workspaceRow(row)
-                        case .conversation(let conversation): conversationRow(conversation)
-                        }
-                    }
-                }
-            }
+            HomeListRows(
+                groups: mixedGroups,
+                state: HomeListRowState(
+                    isPresented: isPresented,
+                    now: now,
+                    renaming: renaming,
+                    selected: selected,
+                    arriving: arrival.arriving,
+                    running: app.runningWorkspaceIDs,
+                    waiting: app.waitingWorkspaceIDs,
+                    starting: app.startHold
+                ),
+                rowInsets: Self.rowInsets,
+                workspaceRow: workspaceRow,
+                conversationRow: conversationRow
+            )
+            .equatable()
 
             transcriptResults
         }
