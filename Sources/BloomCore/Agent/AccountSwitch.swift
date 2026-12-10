@@ -61,6 +61,14 @@ public enum AccountSwitch {
     public static let cacheNote = "The first message on another account reads the whole conversation "
         + "again without the prompt cache, so it uses more of that account's allowance."
 
+    /// What the menu says above the accounts: the cache note, and the backgrounded commands the
+    /// switch stops, since they are in the old process's group and cannot follow the chat.
+    public static func note(stoppingCommands count: Int) -> String {
+        guard count > 0 else { return cacheNote }
+        return "Continuing stops \(Counted.of(count, "background command")) still running in this chat. "
+            + cacheNote
+    }
+
     public static func isSupported(_ kind: AgentKind) -> Bool { kind == .claudeCode }
 
     /// Every signed in account other than `current`: those whose blocking windows have room first,

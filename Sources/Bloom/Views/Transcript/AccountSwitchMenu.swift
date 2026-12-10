@@ -14,7 +14,7 @@ struct AccountSwitchMenu: View {
                 if candidates.isEmpty {
                     Text("No other account is signed in. Add one in Settings > Agents.")
                 } else {
-                    Section(AccountSwitch.cacheNote) {
+                    Section(AccountSwitch.note(stoppingCommands: transcript.commandsStoppedByAccountSwitch)) {
                         ForEach(candidates) { candidate in
                             Button(candidate.summary) {
                                 Task { await transcript.switchAccount(to: candidate) }

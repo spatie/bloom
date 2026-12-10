@@ -101,4 +101,11 @@ struct AccountSwitchTests {
         let spent = AccountSwitchCandidate(profile: nil, windows: [window("seven_day", 1)])
         #expect(spent.summary == "Default account: Week 100% (no room left)")
     }
+
+    @Test func theNoteNamesTheBackgroundCommandsTheSwitchStops() {
+        #expect(AccountSwitch.note(stoppingCommands: 0) == AccountSwitch.cacheNote)
+        #expect(AccountSwitch.note(stoppingCommands: 1).hasPrefix("Continuing stops 1 background command still"))
+        #expect(AccountSwitch.note(stoppingCommands: 2).hasPrefix("Continuing stops 2 background commands still"))
+        #expect(AccountSwitch.note(stoppingCommands: 2).hasSuffix(AccountSwitch.cacheNote))
+    }
 }

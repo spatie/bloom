@@ -1826,12 +1826,31 @@ final class TranscriptModel {
         return runner == nil
     }
 
+    /// `releaseIdleProvider`, except that backgrounded commands do not keep the process: they are
+    /// in its process group and go with it. For a chat moving to another login, where the old
+    /// process cannot outlive the thread copy and a polling script left running would otherwise
+    /// refuse the switch for as long as it polls. A running agent, a turn or a message still
+    /// keeps it. True when no agent process is left.
+    func releaseProviderStoppingCommands() async -> Bool {
+        if await releaseIdleProvider() { return true }
+        guard let current = runner, !isRunning, !isAwaitingPermission, sending == nil,
+              pendingDeliveries.isEmpty, !subagents.isWorking else { return false }
+        current.terminateNow()
+        forgetRunner()
+        subagents.agentExited()
+        return true
+    }
+
     private func evictProvider(idleFor duration: Duration) async {
         guard let store, let current = runner, !isRunning, !isAwaitingPermission,
               sending == nil, pendingDeliveries.isEmpty, !subagents.isAnythingRunning else { return }
         guard let waiting = try? await store.pendingDeliveries(sessionID: session.id), waiting.isEmpty,
               !isRunning, sending == nil else { return }
         guard await current.evictIfIdle(for: duration), runner === current else { return }
+        forgetRunner()
+    }
+
+    private func forgetRunner() {
         pumpTask?.cancel()
         pumpTask = nil
         runner = nil
