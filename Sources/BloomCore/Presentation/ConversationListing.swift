@@ -10,6 +10,38 @@ public enum ConversationListing {
         "conversation.colour.\(id.rawValue)"
     }
 
+    public static let onHoldPrefix = "conversation.onHold."
+
+    /// Set aside like a workspace on hold, and cleared the same way: by any message sent to it,
+    /// in `Store.enqueueDelivery`.
+    public static func onHoldKey(_ id: SessionID) -> String {
+        onHoldPrefix + id.rawValue
+    }
+
+    /// What the hold setting stores: when it went on. `"1"`, written before holds were dated,
+    /// reads as the distant past, so those sort after every dated hold.
+    public static func onHoldValue(_ date: Date) -> String {
+        String(date.timeIntervalSince1970)
+    }
+
+    public static func heldAt(stored: String) -> Date? {
+        if stored == "1" { return .distantPast }
+        return Double(stored).map(Date.init(timeIntervalSince1970:))
+    }
+
+    /// The rail's two runs: what is under Conversations, and what waits under On hold.
+    ///
+    /// A conversation with an open turn stays with the others even while its mark is still
+    /// stored: a permission question asked under a folded On hold would wait there unseen. That
+    /// is the window a message sent through the bridge leaves until its turn ends.
+    public static func split(
+        _ sessions: [Session], pinned: Set<SessionID>, onHold: Set<SessionID>, active: Set<SessionID>
+    ) -> (listed: [Session], onHold: [Session]) {
+        let held = onHold.subtracting(active)
+        let all = ordered(sessions, pinned: pinned)
+        return (all.filter { !held.contains($0.id) }, all.filter { held.contains($0.id) })
+    }
+
     /// A pin changes the group. Within each group, creation order stays stable while a turn runs.
     public static func ordered(_ sessions: [Session], pinned: Set<SessionID>) -> [Session] {
         sessions.sorted { left, right in
