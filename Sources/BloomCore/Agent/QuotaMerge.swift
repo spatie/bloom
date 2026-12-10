@@ -81,6 +81,15 @@ public enum QuotaMerge {
         guard !turnedOver else { return merged }
 
         if !reported.measure.isKnown { merged.measure = known.measure }
+        // Within one Claude window usage only grows, so a lower share is a reading taken before the
+        // higher one, however late it arrived: a poll asked before a turn hit the wall and answered
+        // after the wall's event. Only when both name the reset, which is what proves one window.
+        // Not Codex: nothing has measured whether its free reset credits move the reset time.
+        if reported.provider == .claudeCode, known.resetsAt != nil, reported.resetsAt != nil,
+           case .fraction(let before) = known.measure, case .fraction(let after) = merged.measure,
+           after < before {
+            merged.measure = .fraction(before)
+        }
         // A window is a key, a label and a length. The key is the match, so only the other two can
         // be missing, and they go together: a label without the length it was derived from would
         // outlive the number it describes.
