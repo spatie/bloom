@@ -1711,6 +1711,36 @@ final class TranscriptModel {
         await app.refreshQuotas(after: QuotaPollSchedule.onDemandFloor)
     }
 
+    /// `releaseIdleProvider`, except that backgrounded commands do not keep the process: they are
+    /// in its process group and go with it. For a chat moving to another login, where the old
+    /// process cannot outlive the thread copy and a polling script left running would otherwise
+    /// refuse the switch for as long as it polls. A running agent, a turn or a message still
+    /// keeps it. True once the process has exited, not merely been told to: Claude Code still
+    /// writes to its transcript after the signal.
+    func releaseProviderStoppingCommands() async -> Bool {
+        guard let leaving = runner else { return true }
+        await releaseIdleProvider()
+        if let current = runner {
+            guard current === leaving, !isRunning, !isAwaitingPermission, sending == nil,
+                  pendingDeliveries.isEmpty, !subagents.isWorking else { return false }
+            current.terminateNow()
+            forgetRunner()
+            subagents.agentExited()
+        }
+        return await hasExited(leaving)
+    }
+
+    /// `mayStillEndTurn` rather than `isProcessAlive`, which goes false as soon as the stop is asked.
+    private func hasExited(_ leaving: any SessionRunner) async -> Bool {
+        // A cap on a process that never goes, not a measurement: the runner kills it after three seconds.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while await leaving.mayStillEndTurn {
+            guard ContinuousClock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+
     /// After the chat's thread has moved to another login.
     func moveQuotaOwner(to profile: AgentAccountProfile?) {
         quotaOwner = QuotaOwner(profile)
@@ -1860,11 +1890,8 @@ final class TranscriptModel {
 
     /// Lets the agent process go now, for a chat put on hold. The same guards as the idle policy,
     /// so a turn, a queued message or background work keeps it; the next message resumes it.
-    /// True when no agent process is left.
-    @discardableResult
-    func releaseIdleProvider() async -> Bool {
+    func releaseIdleProvider() async {
         await evictProvider(idleFor: .zero)
-        return runner == nil
     }
 
     private func evictProvider(idleFor duration: Duration) async {
@@ -1873,6 +1900,10 @@ final class TranscriptModel {
         guard let waiting = try? await store.pendingDeliveries(sessionID: session.id), waiting.isEmpty,
               !isRunning, sending == nil else { return }
         guard await current.evictIfIdle(for: duration), runner === current else { return }
+        forgetRunner()
+    }
+
+    private func forgetRunner() {
         pumpTask?.cancel()
         pumpTask = nil
         runner = nil
