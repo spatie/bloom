@@ -129,11 +129,12 @@ extension AppModel {
         guard let store else { return }
         defer { invalidateArchived() }
         let batchSize = 50
+        var rewritten = 0
         do {
             let ids = try await store.archivedImageMessageIDs(archivedBefore: option.cutoff(now: Date()))
             for start in stride(from: 0, to: ids.count, by: batchSize) {
                 let batch = Array(ids[start..<min(start + batchSize, ids.count)])
-                _ = try await store.stripImages(messageIDs: batch)
+                rewritten += try await store.stripImages(messageIDs: batch)
             }
         } catch {
             alert = BloomAlert(
@@ -142,6 +143,8 @@ extension AppModel {
             )
             return
         }
+        // A compaction rewrites the whole file, so it waits for something to give back.
+        guard rewritten > 0 else { return }
         do {
             try await store.compactDatabase()
         } catch {

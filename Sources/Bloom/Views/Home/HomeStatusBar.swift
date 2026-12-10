@@ -13,13 +13,14 @@ import BloomCore
 /// Finder's register, deliberately: one line, caption ink, centred, a rule above it, and nothing
 /// on it to press. The project filter stayed up on the strip for that last reason.
 ///
-/// **There is one thing on it to press now, and the rule it bends is worth stating rather than
+/// **There are two things on it to press now, and the rule they bend is worth stating rather than
 /// quietly breaking.** The argument that kept the project filter up on the strip was about a
 /// control that changes what the list shows: such a control belongs beside the other controls
-/// that do, above the rows. Compacting the database changes nothing about the list. It acts on
-/// the number printed an inch to its left, it is offered only in the rare state where that number
-/// is worth acting on, and the alternative arrangement is what this whole change removed: the
-/// size of the database in one window and the only way to reclaim it in another.
+/// that do, above the rows. Compacting the database and removing archived images change nothing
+/// about the list. Both act on the number printed an inch to their left, each is offered only in
+/// the rare state where that number is worth acting on, and the alternative arrangement is what
+/// this whole change removed: the size of the database in one window and the only way to reclaim
+/// it in another.
 ///
 /// **It sits beside `SidebarStatusBar`, and the two are meant to read as one band.** They are both
 /// `Palette.sidebar` at `Metrics.barHeight` with a `Hairline` over them, so what divides them

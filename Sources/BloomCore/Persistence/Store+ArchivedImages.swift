@@ -15,17 +15,32 @@ extension Store {
           AND length(m.payload) >= \(ArchivedImageCleanup.minimumPayloadBytes)
         """
 
-    /// What each archived workspace's images weigh, read from the index without opening a payload.
+    /// A large tool result that still carries an image's base64, for `m`.
+    static let holdsImageBytesSQL = """
+        instr(m.payload, '"type":"image"') > 0
+        AND (instr(m.payload, '"type":"base64"') > 0 OR instr(m.payload, '"base64":"') > 0)
+        """
+
+    /// What each archived workspace's images weigh, for the workspaces that still hold one.
     ///
-    /// An estimate, and shown as one. It counts every large tool result rather than only those
-    /// holding an image, and the whole payload rather than the base64. On the owner's database the
-    /// large results without an image were 27 MB against 1.8 GB with one, and a stripped result
-    /// drops under the size floor, so it stops being counted. Asking `instr` instead would read
-    /// every large payload each time Archived is shown.
+    /// The sum is an estimate, and shown as one: it counts every large tool result of such a
+    /// workspace and the whole payload rather than the base64. On the owner's database the large
+    /// results without an image were 27 MB against 1.8 GB with one. Which workspaces count is
+    /// exact, so a workspace whose only large results are files read, or whose images are gone,
+    /// offers nothing. The `EXISTS` stops at the first image it finds, so the payloads opened each
+    /// time Archived is shown are the large ones without an image plus one per workspace.
     public func archivedImageWeights() throws -> [ArchivedImageCleanup.Weight] {
         try db.query("""
             SELECT w.id AS wid, w.archived_at AS archived_at, SUM(length(m.payload)) AS bytes
             \(Self.archivedLargeToolResultsSQL)
+              AND EXISTS (
+                SELECT 1 FROM sessions s2
+                JOIN messages m INDEXED BY messages_session_size ON m.session_id = s2.id
+                WHERE s2.workspace_id = w.id
+                  AND m.kind = 'toolResult'
+                  AND length(m.payload) >= \(ArchivedImageCleanup.minimumPayloadBytes)
+                  AND \(Self.holdsImageBytesSQL)
+              )
             GROUP BY w.id
             """).compactMap { row in
             guard let id = row.string("wid"), let archivedAt = row.date("archived_at") else { return nil }
@@ -46,8 +61,7 @@ extension Store {
             SELECT m.id AS id
             \(Self.archivedLargeToolResultsSQL)
               AND w.archived_at <= ?
-              AND instr(m.payload, '"type":"image"') > 0
-              AND (instr(m.payload, '"type":"base64"') > 0 OR instr(m.payload, '"base64":"') > 0)
+              AND \(Self.holdsImageBytesSQL)
             """,
             [.double(cutoff.timeIntervalSince1970)]
         ).compactMap { $0.int("id") }
@@ -59,7 +73,7 @@ extension Store {
     /// Callers pass small batches. Each payload is read whole and written back, so a batch is as
     /// long as the store answers nothing else, and one call over every image measured in seconds.
     ///
-    /// The search index is not touched: it holds the text, and the text has not changed.
+    /// Each row is indexed again, because the search text kept `tool_use_result.file.base64`.
     public func stripImages(messageIDs: [Int64]) throws -> Int {
         guard !messageIDs.isEmpty else { return 0 }
         let encoder = JSONEncoder()
@@ -75,13 +89,18 @@ extension Store {
                 guard let id = row.int("id"), let data = row.data("payload"),
                       let payload = JSONValue.parse(data),
                       let stripped = ArchivedImageCleanup.stripped(payload) else { continue }
-                try db.run(
-                    "UPDATE messages SET payload = ? WHERE id = ?",
-                    [.blob(try encoder.encode(stripped)), .int(id)]
-                )
+                let strippedData = try encoder.encode(stripped)
+                try db.run("UPDATE messages SET payload = ? WHERE id = ?", [.blob(strippedData), .int(id)])
+                try reindexMessage(id: id, payload: strippedData)
                 rewritten += 1
             }
             return rewritten
         }
+    }
+
+    private func reindexMessage(id: Int64, payload: Data) throws {
+        try db.run("DELETE FROM message_search WHERE rowid = ?", [.int(id)])
+        guard let body = TranscriptSearchText.indexable(kind: .toolResult, payload: payload) else { return }
+        try db.run("INSERT INTO message_search (rowid, body) VALUES (?, ?)", [.int(id), .text(body)])
     }
 }

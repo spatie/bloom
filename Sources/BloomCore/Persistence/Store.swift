@@ -127,7 +127,9 @@ public actor Store {
         self.path = path
         self.db = try SQLiteDatabase(path: path)
         try Self.migrate(db)
-        try Self.addMessageSizeIndex(db)
+        // Only a speed-up, so a full disk or a busy file while building it must not stop the
+        // database opening; the next open tries again.
+        try? Self.addMessageSizeIndex(db)
         try db.transaction { try Self.seedOceans(db) }
     }
 

@@ -538,8 +538,9 @@ extension Store {
             // makes "a message exists but is not searchable" a state the database cannot be in.
             // The DELETE is a trigger, because deleting by rowid needs no Swift at all and
             // archiving a workspace removes its messages through a foreign key cascade that no
-            // Swift of Bloom's is on the stack for. There is no UPDATE trigger because a message
-            // row`s payload is never rewritten; only `seq` is, by the migration above.
+            // Swift of Bloom's is on the stack for. There is no UPDATE trigger because the one
+            // place a payload is rewritten, `stripImages`, indexes the row again itself; `seq`
+            // is rewritten too, by the migration above, and is not indexed.
             //
             // `porter` on top of `unicode61` so that searching for "worked" finds "working". The
             // stemmer is applied to the query as well as the text, so the two always agree.
