@@ -396,7 +396,7 @@ enum Snapshot {
         isRequested || isWindowCaptureRequested || isGalleryCaptureRequested
             || FrameProbe.isRequested || SwitchProbe.isRequested || ScrollProbe.isRequested
             || ResizeProbe.isRequested || TabProbe.isRequested || ComposerProbe.isRequested
-            || TranscriptLayoutProbe.isRequested
+            || TranscriptLayoutProbe.isRequested || StreamProbe.isRequested || JumpProbe.isRequested
             || WelcomeRestartProbe.isRequested
             || CommandLine.arguments.contains("--menu-probe")
     }
