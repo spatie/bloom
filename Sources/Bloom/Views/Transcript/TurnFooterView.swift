@@ -157,6 +157,10 @@ struct TurnFooterView: View {
                         )
                         .padding(.top, TranscriptLayout.tight)
                     }
+                    if closesTranscript, let transcript, transcript.offersAccountSwitch(after: result) {
+                        AccountSwitchMenu(transcript: transcript, hitWindow: limitHit?.window)
+                            .padding(.top, TranscriptLayout.tight)
+                    }
                 }
                 .font(Typo.caption)
                 .fixedSize(horizontal: false, vertical: true)

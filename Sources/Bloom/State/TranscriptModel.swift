@@ -285,6 +285,9 @@ final class TranscriptModel {
     let limitResumeWatch = LimitResumeWatch()
     /// Whether the turn running now was sent by the resume itself. See `LimitResume.armsByItself`.
     @ObservationIgnored private var isLimitResumeTurn = false
+    /// Holds the queue while the thread is copied to another login, so no turn starts under the
+    /// old one in between. See `TranscriptModel+AccountSwitch`.
+    var isSwitchingAccount = false
 
     var draft = ""
 
@@ -404,7 +407,8 @@ final class TranscriptModel {
     private var runner: (any SessionRunner)?
     /// The login this chat's turns run on, for routing what they report about allowances. `nil`
     /// until known: set when a runner is made, or looked up when a report or a resume needs it.
-    @ObservationIgnored private var quotaOwner: QuotaOwner?
+    /// Observed, so the account switch menu learns it.
+    private var quotaOwner: QuotaOwner?
     @ObservationIgnored private var idleEvictionTask: Task<Void, Never>?
 
     func codexSubagentTranscript(for id: SubagentID) async -> SubagentTranscript? {
@@ -944,6 +948,7 @@ final class TranscriptModel {
         do {
             profile = try await store.accountForLaunch(session: session)
         } catch {
+            Log.accounts.error("the chat's account could not be read: \(error.readableMessage, privacy: .public)")
             return nil
         }
         // Read again after the await: a runner made meanwhile knows the login for certain.
@@ -984,6 +989,7 @@ final class TranscriptModel {
     /// question the moment a running turn stopped holding the queue on two of the four backends:
     /// the tooltip went on offering to queue a message that was about to go straight out.
     var queuesNextMessage: Bool {
+        if isSwitchingAccount { return true }
         if history.isCapturing || history.isFinalisingTurn || (history.hasActiveTurn && !isRunning) { return true }
         if isRunning, session.interactionMode != activeInteractionMode { return true }
         return !Delivery.goesImmediately(
@@ -1025,7 +1031,7 @@ final class TranscriptModel {
     /// for at that moment, and both are covered by the queue simply sitting there, visibly, until
     /// somebody says something.
     func drain() async {
-        guard !usesInteractiveTerminal else { return }
+        guard !usesInteractiveTerminal, !isSwitchingAccount else { return }
         guard !isReconcilingPresentation else { return }
         guard !history.isCapturing, !history.isFinalisingTurn, !(history.hasActiveTurn && !isRunning) else { return }
         guard !isWorkspaceArchiving, !wasStoppedByHand, store != nil else { return }
@@ -1671,6 +1677,46 @@ final class TranscriptModel {
         await load()
     }
 
+    // MARK: Account switch hooks
+
+    /// What `TranscriptModel+AccountSwitch.swift` needs from this file's private state, and no more.
+
+    /// The store, for the switch's reads and its binding.
+    var accountSwitchStore: Store? { store }
+
+    /// Whether there is another login to offer at all. Read into the footer's content key, so a
+    /// menu that appears with the first profile reading after launch re-measures the row. Reads
+    /// the profiles only, so the list does not follow the system login's figures as well.
+    var hasAccountsToOffer: Bool {
+        AccountSwitch.isSupported(session.agentKind)
+            && app.profileUsage.contains { $0.profile.kind == session.agentKind }
+    }
+
+    /// Nil while the chat's own login is still being read.
+    func accountSwitchCandidates(hitWindow: String?) -> [AccountSwitchCandidate]? {
+        guard let quotaOwner else { return nil }
+        return AccountSwitch.candidates(
+            leaving: quotaOwner, kind: session.agentKind,
+            readings: app.accountReadings(for: session.agentKind), hitWindow: hitWindow
+        )
+    }
+
+    /// Fresh figures for the menu: the chat's login, then every account's usage.
+    func prepareAccountSwitch() async {
+        _ = await resolvedQuotaOwner()
+        await app.refreshQuotas(after: QuotaPollSchedule.onDemandFloor)
+    }
+
+    /// After the chat's thread has moved to another login.
+    func moveQuotaOwner(to profile: AgentAccountProfile?) {
+        quotaOwner = QuotaOwner(profile)
+    }
+
+    /// Says why a switch did not happen, in the window's own alert.
+    func showAccountSwitchAlert(_ message: String, account name: String) {
+        app.alert = BloomAlert(title: "Could not continue on \(name)", message: message)
+    }
+
     private var isWorkspaceArchiving: Bool {
         workspace.map { app.isArchiving($0.id) } ?? false
     }
@@ -1810,8 +1856,11 @@ final class TranscriptModel {
 
     /// Lets the agent process go now, for a chat put on hold. The same guards as the idle policy,
     /// so a turn, a queued message or background work keeps it; the next message resumes it.
-    func releaseIdleProvider() async {
+    /// True when no agent process is left.
+    @discardableResult
+    func releaseIdleProvider() async -> Bool {
         await evictProvider(idleFor: .zero)
+        return runner == nil
     }
 
     private func evictProvider(idleFor duration: Duration) async {
