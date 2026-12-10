@@ -81,8 +81,9 @@ struct QuotaOwnerTests {
         #expect(reading.profile.name == "Team (renamed)")
         #expect(reading.quotas.first?.measure == .fraction(1))
 
+        // A later poll that has seen the window turn over wins over the wall heard before it.
         let fresher = [ProfileUsage(profile: team, quotas: [
-            session(.fraction(0.4), resetsAt: profileReset, observedAt: ownerNow + 60),
+            session(.fraction(0.4), resetsAt: profileReset + 18_000, observedAt: ownerNow + 60),
         ])]
         #expect(ProfileUsage.applying(fresher, to: [team], over: held).first?.quotas.first?.measure == .fraction(0.4))
         #expect(ProfileUsage.applying(fresher, to: [], over: held).isEmpty)
