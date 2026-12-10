@@ -34,6 +34,8 @@ struct HomeStatusBar: View {
     /// always. One value rather than three parameters, so the offer and the words that explain it
     /// cannot be drawn half present.
     var compaction: Compaction?
+    /// The offer to strip images from old archived transcripts, or nil when there are none.
+    var imageCleanup: ImageCleanup?
 
     /// Everything the button needs, from the one caller that has it.
     struct Compaction {
@@ -41,6 +43,14 @@ struct HomeStatusBar: View {
         var help: String
         var isRunning: Bool
         var run: () -> Void
+    }
+
+    /// The age choices, each labelled with its size, because the size is what the choice is made
+    /// on. Choosing one asks first; see `HomeView`.
+    struct ImageCleanup {
+        var options: [ArchivedImageCleanup.Option]
+        var isRunning: Bool
+        var choose: (ArchivedImageCleanup.Option) -> Void
     }
 
     var body: some View {
@@ -60,6 +70,7 @@ struct HomeStatusBar: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("Showing \(summary)")
 
+                if let imageCleanup { menu(imageCleanup) }
                 if let compaction { button(compaction) }
             }
             .padding(.horizontal, HomeMetrics.gutter)
@@ -70,6 +81,20 @@ struct HomeStatusBar: View {
         // sentence, and a merged element has nowhere to put a button: the compaction offer would
         // have been read out as part of the sentence and reachable by nothing. The label above is
         // where the merged one went.
+    }
+
+    private func menu(_ cleanup: ImageCleanup) -> some View {
+        Menu(cleanup.isRunning ? "Removing Images" : "Remove Images") {
+            ForEach(cleanup.options) { option in
+                Button(option.menuLabel) { cleanup.choose(option) }
+                    .disabled(option.bytes == 0)
+            }
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .controlSize(.small)
+        .disabled(cleanup.isRunning)
+        .help("Remove the screenshots and image files agents read from old archived transcripts.")
     }
 
     private func button(_ compaction: Compaction) -> some View {

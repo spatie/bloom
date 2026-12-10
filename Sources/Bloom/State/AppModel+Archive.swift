@@ -112,6 +112,46 @@ extension AppModel {
         try? await store.compactDatabase()
     }
 
+    /// The age choices for removing archived images, each with what it would give back. Empty
+    /// when the store cannot be read, which hides the offer rather than showing zeros.
+    func archivedImageCleanupOptions() async -> [ArchivedImageCleanup.Option] {
+        guard let store, let weights = try? await store.archivedImageWeights() else { return [] }
+        return ArchivedImageCleanup.options(weights, now: Date())
+    }
+
+    /// Strips the images, then compacts, because stripped pages only go back to the disk then.
+    ///
+    /// In batches, each its own call into the store, so a transcript being read or an agent
+    /// writing gets a turn between them rather than waiting out the whole run. A failure stops
+    /// the run, skips the compaction and says so: the batches before it are already stripped,
+    /// and running again picks up where it stopped.
+    func removeArchivedImages(_ option: ArchivedImageCleanup.Option) async {
+        guard let store else { return }
+        defer { invalidateArchived() }
+        let batchSize = 50
+        do {
+            let ids = try await store.archivedImageMessageIDs(archivedBefore: option.cutoff(now: Date()))
+            for start in stride(from: 0, to: ids.count, by: batchSize) {
+                let batch = Array(ids[start..<min(start + batchSize, ids.count)])
+                _ = try await store.stripImages(messageIDs: batch)
+            }
+        } catch {
+            alert = BloomAlert(
+                title: "Not every image was removed",
+                message: WorkspaceTrouble.complaint(about: error)
+            )
+            return
+        }
+        do {
+            try await store.compactDatabase()
+        } catch {
+            alert = BloomAlert(
+                title: "The images were removed, but the database was not compacted",
+                message: WorkspaceTrouble.complaint(about: error)
+            )
+        }
+    }
+
     /// Archives when there is nothing to lose, and asks first when there is.
     ///
     /// Nothing is torn down before the decision: a refused archive used to take the workspace's
