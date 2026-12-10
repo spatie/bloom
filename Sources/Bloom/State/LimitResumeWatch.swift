@@ -11,6 +11,9 @@ import BloomCore
 @Observable
 final class LimitResumeWatch {
     private(set) var step: LimitResume.Step?
+    /// What is being waited for, with every reset learned so far, so a caller that pauses the wait
+    /// can arm it again exactly as it was.
+    @ObservationIgnored private(set) var watching: LimitResume?
     @ObservationIgnored private var task: Task<Void, Never>?
 
     var isArmed: Bool { task != nil }
@@ -29,12 +32,14 @@ final class LimitResumeWatch {
         cancel()
         var first = resume
         step = first.step(quotas: quotas(), at: Date())
+        watching = first
         task = Task { [weak self] in
             var resume = resume
             var hasRemembered = false
             var remembered: Date?
             while !Task.isCancelled {
                 let next = resume.step(quotas: quotas(), at: Date())
+                self?.watching = resume
                 if !hasRemembered || resume.notBefore != remembered {
                     hasRemembered = true
                     remembered = resume.notBefore
@@ -49,6 +54,7 @@ final class LimitResumeWatch {
                     // is the send.
                     self?.task = nil
                     self?.step = nil
+                    self?.watching = nil
                     await send()
                     return
                 case .checking:
@@ -66,6 +72,7 @@ final class LimitResumeWatch {
     func cancel() {
         task?.cancel()
         task = nil
+        watching = nil
         if step != nil { step = nil }
     }
 }

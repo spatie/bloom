@@ -199,20 +199,68 @@ extension Store {
     /// Bind a conversation on first launch, so changing the project default cannot redirect its
     /// existing CLI thread to another account on a later turn.
     public func accountForLaunch(session: Session) throws -> AgentAccountProfile? {
+        guard let choice = try accountChoice(for: session) else { return nil }
+        if !choice.isBound {
+            try setSetting(choice.key, choice.profileID?.rawValue ?? Self.systemAccount)
+        }
+        return try profile(choice.profileID, kind: session.agentKind)
+    }
+
+    /// The account `accountForLaunch` would pick, without binding the session to it.
+    ///
+    /// For what is read before a launch, such as the commands the slash menu offers: opening a
+    /// composer must not pin a chat to whatever the project default happens to be at that moment.
+    public func accountForPreview(session: Session) throws -> AgentAccountProfile? {
+        guard let choice = try accountChoice(for: session) else { return nil }
+        return try profile(choice.profileID, kind: session.agentKind)
+    }
+
+    /// Moves a conversation to another account, nil being the CLI's own login. Its thread must
+    /// already be under that account's home (see `ClaudeThreadCopy`), or `--resume` finds nothing.
+    public func bindAccount(_ profileID: AgentAccountProfileID?, to session: Session) throws {
+        if let profileID {
+            guard try agentAccountProfiles().contains(where: {
+                $0.id == profileID && $0.kind == session.agentKind
+            }) else { throw AgentAccountProfileError.unknownProfile }
+        }
+        try setSetting(Self.sessionAccountKey(session.id), profileID?.rawValue ?? Self.systemAccount)
+    }
+
+    /// The account a new chat of `kind` in this project would launch under.
+    public func defaultAccountProfile(for repoID: RepoID, kind: AgentKind) throws -> AgentAccountProfile? {
+        try profile(defaultAccount(for: repoID, kind: kind), kind: kind)
+    }
+
+    /// What a binding to the CLI's own login, rather than to a profile, is stored as.
+    private static let systemAccount = "system"
+
+    private static func sessionAccountKey(_ id: SessionID) -> String {
+        "agent.session.\(id.rawValue).account"
+    }
+
+    private struct AccountChoice {
+        let key: String
+        let profileID: AgentAccountProfileID?
+        let isBound: Bool
+    }
+
+    private func accountChoice(for session: Session) throws -> AccountChoice? {
         guard let workspaceID = session.workspaceID,
               let workspace = try workspace(id: workspaceID) else { return nil }
-        let key = "agent.session.\(session.id.rawValue).account"
-        let selectedID: AgentAccountProfileID?
+        let key = Self.sessionAccountKey(session.id)
         if let bound = try setting(key) {
-            selectedID = bound == "system" ? nil : AgentAccountProfileID(bound)
-        } else {
-            selectedID = session.agentSessionID == nil
-                ? try defaultAccount(for: workspace.repoID, kind: session.agentKind) : nil
-            try setSetting(key, selectedID?.rawValue ?? "system")
+            let profileID = bound == Self.systemAccount ? nil : AgentAccountProfileID(bound)
+            return AccountChoice(key: key, profileID: profileID, isBound: true)
         }
-        guard let selectedID else { return nil }
+        let profileID = session.agentSessionID == nil
+            ? try defaultAccount(for: workspace.repoID, kind: session.agentKind) : nil
+        return AccountChoice(key: key, profileID: profileID, isBound: false)
+    }
+
+    private func profile(_ id: AgentAccountProfileID?, kind: AgentKind) throws -> AgentAccountProfile? {
+        guard let id else { return nil }
         guard let profile = try agentAccountProfiles().first(where: {
-            $0.id == selectedID && $0.kind == session.agentKind
+            $0.id == id && $0.kind == kind
         }) else { throw AgentAccountProfileError.unknownProfile }
         return profile
     }

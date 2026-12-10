@@ -78,7 +78,8 @@ final class AppModel {
     /// What each provider said about the account on the last ask: its plan and, for Codex, its
     /// balances. In memory rather than in the store, for the reason `AgentAccount` gives.
     private(set) var accounts: [AgentKind: AgentAccount] = [:]
-    /// Display-only readings for the separate homes configured in Settings > Agents.
+    /// Readings for the separate homes configured in Settings > Agents: the menu shows them, and a
+    /// chat running under one of them decides its limit resume and account switch on them.
     private(set) var profileUsage: [ProfileUsage] = []
 
     /// Selecting a workspace is the moment its live model should come into existence, rather than
@@ -449,6 +450,21 @@ final class AppModel {
         guard let booking = archiveBookings[id], booking.sessionID == sessionID else { return nil }
         archiveBookings[id] = nil
         return booking.review
+    }
+
+    /// Workspaces whose own agent asked to be put on hold, keyed to the chat whose turn has to end
+    /// first, exactly as `archiveBookings` is. See `WorkspaceHoldTool`.
+    private var holdBookings: [WorkspaceID: SessionID] = [:]
+
+    /// Books the hold, or withdraws it when `sessionID` is nil.
+    func bookHold(of id: WorkspaceID, after sessionID: SessionID?) {
+        holdBookings[id] = sessionID
+    }
+
+    func takeHoldBooking(of id: WorkspaceID, endedIn sessionID: SessionID) -> Bool {
+        guard holdBookings[id] == sessionID else { return false }
+        holdBookings[id] = nil
+        return true
     }
 
     /// Workspaces the owner has asked for whose worktree is still being cut.
@@ -853,6 +869,7 @@ final class AppModel {
             // `refreshDiffStats` has compared before assigning all along; this is the same rule in
             // the other place that publishes.
             let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            releaseIdleAgents(of: WorkspaceOnHoldMark.newlyHeld(from: workspaces, to: reconciled))
             // A project added, removed, hidden or unhidden takes rows out of the sidebar or puts
             // them in, and the curve has to be on this write for the list to play it: keyed to a
             // value in the sidebar, the rows went in a single frame. Both lists go in the one
@@ -952,6 +969,31 @@ final class AppModel {
         }
     }
 
+    /// A turn's report, written to the login that ran the turn. See `QuotaOwner`.
+    func recordQuotas(_ reported: [AgentQuota], owner: QuotaOwner) async {
+        switch owner {
+        case .system:
+            await recordQuotas(reported)
+        case .profile(let id):
+            let updated = ProfileUsage.recording(reported, for: id, in: profileUsage)
+            if updated != profileUsage { profileUsage = updated }
+        }
+    }
+
+    func quotas(for owner: QuotaOwner) -> [AgentQuota] {
+        owner.quotas(system: quotas, profiles: profileUsage)
+    }
+
+    /// Every login of `kind` a chat could move to, as last read. See `AccountSwitch`.
+    func accountReadings(for kind: AgentKind) -> AccountReadings {
+        let system = quotas.filter { $0.provider == kind }
+        return AccountReadings(
+            system: system,
+            isSystemSignedIn: accounts[kind] != nil || !system.isEmpty,
+            profiles: profileUsage.filter { $0.profile.kind == kind }
+        )
+    }
+
     func reloadQuotas() async {
         guard let store else { return }
         let loaded = (try? await store.quotas()) ?? []
@@ -1008,12 +1050,8 @@ final class AppModel {
             )
             guard !Task.isCancelled,
                   let current = try? await store.agentAccountProfiles() else { return }
-            let byID = Dictionary(uniqueKeysWithValues: readings.map { ($0.id, $0) })
-            self?.profileUsage = current.compactMap { profile in
-                guard var reading = byID[profile.id] else { return nil }
-                reading.profile = profile
-                return reading
-            }
+            guard let self else { return }
+            profileUsage = ProfileUsage.applying(readings, to: current, over: profileUsage)
         }
     }
 
@@ -1585,6 +1623,7 @@ final class AppModel {
         // today, but a booking outliving the worktree it names is a request that can only ever be
         // refused, and it would be refused at the owner rather than at the agent that made it.
         archiveBookings[id] = nil
+        holdBookings[id] = nil
         storedActivity.removeAll { $0.workspaceID == id }
         // The crew rows go for the same reason the activity rows above do: `ON DELETE CASCADE`
         // has taken this workspace's sessions with it, and rows read before that would keep

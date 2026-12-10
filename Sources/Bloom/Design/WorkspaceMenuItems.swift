@@ -122,6 +122,7 @@ struct WorkspaceMenuItems: View {
         WorkspaceUnreadItem(workspace: workspace, app: app)
         renameItem
         WorkspacePinItem(workspace: workspace, app: app)
+        WorkspaceOnHoldItem(workspace: workspace, app: app)
         WorkspaceColourItem(workspace: workspace, app: app)
         Divider()
         openInEditorItem
@@ -285,6 +286,37 @@ struct WorkspacePinItem: View {
         MenuCommand(.pin, alternate: workspace.pinned) {
             Task { await app.togglePinned(workspace) }
         }
+    }
+}
+
+/// The on hold mark, as a menu item. See `WorkspaceOnHoldMark` for when it is offered and pressable.
+struct WorkspaceOnHoldItem: View {
+    var workspace: Workspace
+    var app: AppModel
+
+    var body: some View {
+        if let mark = WorkspaceOnHoldMark.action(for: workspace) {
+            let turnIsOpen = app.isRunning(workspace) || app.isAwaitingPermission(workspace)
+            MenuCommand(.onHold, alternate: mark == .takeOffHold) {
+                Task { await app.setOnHold(workspace, mark.onHold) }
+            }
+            .disabled(!WorkspaceOnHoldMark.isEnabled(mark, turnIsOpen: turnIsOpen))
+        }
+    }
+}
+
+/// The on hold mark of a project-free conversation, drawn by its row's menu and by the menu bar,
+/// so both carry the same label and the same `⇧⌘O`.
+struct ConversationOnHoldItem: View {
+    var id: SessionID
+    var app: AppModel
+
+    var body: some View {
+        let mark: OnHoldMarkAction = app.ask.conversationsOnHold.contains(id) ? .takeOffHold : .putOnHold
+        MenuCommand(.onHold, alternate: mark == .takeOffHold) {
+            Task { await app.ask.setOnHold(id, mark.onHold) }
+        }
+        .disabled(!WorkspaceOnHoldMark.isEnabled(mark, turnIsOpen: app.ask.isTurnOpen(id)))
     }
 }
 

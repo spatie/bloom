@@ -1,7 +1,8 @@
 import Foundation
 
 /// Allowances for one configured CLI home. These never enter the default account's quota store,
-/// severity, notices or automatic resume decisions.
+/// severity or notices. A chat on this login reports into them and waits out its own limit on
+/// them (see `QuotaOwner`).
 public struct ProfileUsage: Sendable, Hashable, Identifiable {
     public var profile: AgentAccountProfile
     public var quotas: [AgentQuota]
@@ -18,12 +19,13 @@ public struct ProfileUsage: Sendable, Hashable, Identifiable {
 extension AgentQuotaSources {
     /// Each home is asked concurrently, but results retain the order chosen in Settings. A failed
     /// ask keeps the previous reading; an answer with no windows or plan means signed out.
+    /// Leaving `now` out stamps each answer when it arrives, as the system account's ask does.
     public static func report(
         profiles: [AgentAccountProfile],
         known: [ProfileUsage] = [],
         home: @Sendable (AgentAccountProfile) -> String,
         environment: [String: String] = Shell.environment(),
-        at now: Date = Date(),
+        at now: Date? = nil,
         makeSource: @Sendable (AgentKind, [String: String]) -> (any AgentQuotaSource)? = accountSource
     ) async -> [ProfileUsage] {
         let previous = Dictionary(known.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
@@ -39,8 +41,9 @@ extension AgentQuotaSources {
                     guard let payload = await source.read() else {
                         return old.map { ProfileUsage(profile: profile, quotas: $0.quotas, account: $0.account) }
                     }
-                    let quotas = AgentQuotaAdapters.quotas(fromRateLimitEvent: payload, at: now)
-                    var account = AgentAccountReader.account(from: payload, at: now)
+                    let answeredAt = now ?? Date()
+                    let quotas = AgentQuotaAdapters.quotas(fromRateLimitEvent: payload, at: answeredAt)
+                    var account = AgentAccountReader.account(from: payload, at: answeredAt)
                     guard !quotas.isEmpty || account?.plan != nil else { return nil }
                     if var current = account, let prior = old?.account {
                         current.plan = current.plan ?? prior.plan

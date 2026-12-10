@@ -137,7 +137,7 @@ final class TranscriptModel {
     /// Where this chat's agent runs: its worktree, or the directory retained by its Ask tab.
     /// New Ask conversations use the folder chosen in Settings, with Bloom's own folder as fallback.
     let cwd: String
-    private unowned let app: AppModel
+    unowned let app: AppModel
     /// Where this conversation's file paths point, and which workspace a file chip opens into.
     /// One value rather than the whole workspace, because those two fields are all a row has ever
     /// read off it. See `TranscriptHome`.
@@ -285,6 +285,9 @@ final class TranscriptModel {
     let limitResumeWatch = LimitResumeWatch()
     /// Whether the turn running now was sent by the resume itself. See `LimitResume.armsByItself`.
     @ObservationIgnored private var isLimitResumeTurn = false
+    /// Holds the queue while the thread is copied to another login, so no turn starts under the
+    /// old one in between. See `TranscriptModel+AccountSwitch`.
+    var isSwitchingAccount = false
 
     var draft = ""
 
@@ -402,6 +405,10 @@ final class TranscriptModel {
     private var dispatchingDeliveryID: DeliveryID?
     private var activeInteractionMode: InteractionMode?
     private var runner: (any SessionRunner)?
+    /// The login this chat's turns run on, for routing what they report about allowances. `nil`
+    /// until known: set when a runner is made, or looked up when a report or a resume needs it.
+    /// Observed, so the account switch menu learns it.
+    private(set) var quotaOwner: QuotaOwner?
     @ObservationIgnored private var idleEvictionTask: Task<Void, Never>?
 
     func codexSubagentTranscript(for id: SubagentID) async -> SubagentTranscript? {
@@ -849,6 +856,7 @@ final class TranscriptModel {
 
         do {
             _ = try await store.enqueueDelivery(delivery, clearingDraftMatching: submittedDraft, sourcePlan: sourcePlan)
+            if workspace == nil { app.ask.noteMessageSent(session.id) }
         } catch {
             // The bubble was drawn on the promise that this would be queued. It was not, so the
             // promise is taken back rather than left on screen next to a message that is never
@@ -899,9 +907,16 @@ final class TranscriptModel {
     func continueAfterLimitResets(hitAt: Date, notBefore: Date? = nil) {
         app.changedLimitResumes.insert(session.id)
         let resume = LimitResume(provider: session.agentKind, hitAt: hitAt, notBefore: notBefore)
+        // Armed at launch, before any runner, the login is not known yet. Until it is, no
+        // windows are read, which keeps the resume checking rather than sending into a login
+        // whose allowance it has not seen.
+        if quotaOwner == nil { Task { _ = await resolvedQuotaOwner() } }
         limitResumeWatch.arm(
             resume,
-            quotas: { [unowned app] in app.quotas },
+            quotas: { [weak self, unowned app] in
+                guard let owner = self?.quotaOwner else { return [] }
+                return app.quotas(for: owner)
+            },
             refresh: { [unowned app] in await app.refreshQuotas(after: QuotaPollSchedule.onDemandFloor) },
             remember: { [weak self] learned in
                 guard let self, session.workspaceID != nil else { return }
@@ -914,6 +929,36 @@ final class TranscriptModel {
                 if await !submit(LimitResume.prompt) { isLimitResumeTurn = false }
             }
         )
+    }
+
+    /// A provider's allowance report, written to the login that ran this chat. A report whose login
+    /// cannot be read is dropped: writing it to the system account is the bug `QuotaOwner` records.
+    private func recordQuotaReport(_ raw: Data) async {
+        guard let owner = await resolvedQuotaOwner() else { return }
+        await app.recordQuotas(AgentQuotaAdapters.quotas(fromRateLimitEvent: raw), owner: owner)
+    }
+
+    /// After the chat's thread has moved to another login. See `TranscriptModel+AccountSwitch`.
+    func moveQuotaOwner(to profile: AgentAccountProfile?) {
+        quotaOwner = QuotaOwner(profile)
+    }
+
+    func resolvedQuotaOwner() async -> QuotaOwner? {
+        if let quotaOwner { return quotaOwner }
+        guard let store else { return nil }
+        // Not `try?`: it would flatten the `nil` that means the system login into a failure.
+        // A report or a saved resume only follows a launch, so the chat is normally bound
+        // already; otherwise this binds it as a launch would.
+        let profile: AgentAccountProfile?
+        do {
+            profile = try await store.accountForLaunch(session: session)
+        } catch {
+            Log.accounts.error("the chat's account could not be read: \(error.readableMessage, privacy: .public)")
+            return nil
+        }
+        // Read again after the await: a runner made meanwhile knows the login for certain.
+        if quotaOwner == nil { quotaOwner = QuotaOwner(profile) }
+        return quotaOwner
     }
 
     /// Cancel under the turn, and anything said to the chat. Closing also deletes the wait;
@@ -949,6 +994,7 @@ final class TranscriptModel {
     /// question the moment a running turn stopped holding the queue on two of the four backends:
     /// the tooltip went on offering to queue a message that was about to go straight out.
     var queuesNextMessage: Bool {
+        if isSwitchingAccount { return true }
         if history.isCapturing || history.isFinalisingTurn || (history.hasActiveTurn && !isRunning) { return true }
         if isRunning, session.interactionMode != activeInteractionMode { return true }
         return !Delivery.goesImmediately(
@@ -990,7 +1036,7 @@ final class TranscriptModel {
     /// for at that moment, and both are covered by the queue simply sitting there, visibly, until
     /// somebody says something.
     func drain() async {
-        guard !usesInteractiveTerminal else { return }
+        guard !usesInteractiveTerminal, !isSwitchingAccount else { return }
         guard !isReconcilingPresentation else { return }
         guard !history.isCapturing, !history.isFinalisingTurn, !(history.hasActiveTurn && !isRunning) else { return }
         guard !isWorkspaceArchiving, !wasStoppedByHand, store != nil else { return }
@@ -1684,6 +1730,7 @@ final class TranscriptModel {
         } catch {
             return nil
         }
+        quotaOwner = QuotaOwner(profile)
         let bridge = workspace.map { app.bridge?.register(session: session, workspace: $0) }
             ?? app.bridge?.register(askSession: session)
         let runner = Self.makeRunner(
@@ -1700,7 +1747,7 @@ final class TranscriptModel {
         return runner
     }
 
-    private var usesInteractiveTerminal: Bool {
+    var usesInteractiveTerminal: Bool {
         guard let workspaceID = session.workspaceID else { return false }
         CenterTabStore.shared.load(workspaceID: workspaceID)
         return CenterTabStore.shared.terminal(for: session.id, in: workspaceID) != nil
@@ -1764,13 +1811,46 @@ final class TranscriptModel {
     }
 
     private func evictIdleProvider() async {
+        guard let store, runner != nil else { return }
+        let stored = try? await store.setting(ProviderIdlePolicy.settingKey)
+        guard let duration = ProviderIdlePolicy.duration(stored: stored) else { return }
+        await evictProvider(idleFor: duration)
+    }
+
+    /// Lets the agent process go now, for a chat put on hold. The same guards as the idle policy,
+    /// so a turn, a queued message or background work keeps it; the next message resumes it.
+    /// True when no agent process is left.
+    @discardableResult
+    func releaseIdleProvider() async -> Bool {
+        await evictProvider(idleFor: .zero)
+        return runner == nil
+    }
+
+    /// `releaseIdleProvider`, except that backgrounded commands do not keep the process: they are
+    /// in its process group and go with it. For a chat moving to another login, where the old
+    /// process cannot outlive the thread copy and a polling script left running would otherwise
+    /// refuse the switch for as long as it polls. A running agent, a turn or a message still
+    /// keeps it. True when no agent process is left.
+    func releaseProviderStoppingCommands() async -> Bool {
+        if await releaseIdleProvider() { return true }
+        guard let current = runner, !isRunning, !isAwaitingPermission, sending == nil,
+              pendingDeliveries.isEmpty, !subagents.isWorking else { return false }
+        current.terminateNow()
+        forgetRunner()
+        subagents.agentExited()
+        return true
+    }
+
+    private func evictProvider(idleFor duration: Duration) async {
         guard let store, let current = runner, !isRunning, !isAwaitingPermission,
               sending == nil, pendingDeliveries.isEmpty, !subagents.isAnythingRunning else { return }
-        let stored = try? await store.setting(ProviderIdlePolicy.settingKey)
-        guard let duration = ProviderIdlePolicy.duration(stored: stored),
-              let waiting = try? await store.pendingDeliveries(sessionID: session.id), waiting.isEmpty,
+        guard let waiting = try? await store.pendingDeliveries(sessionID: session.id), waiting.isEmpty,
               !isRunning, sending == nil else { return }
         guard await current.evictIfIdle(for: duration), runner === current else { return }
+        forgetRunner()
+    }
+
+    private func forgetRunner() {
         pumpTask?.cancel()
         pumpTask = nil
         runner = nil
@@ -1914,7 +1994,7 @@ final class TranscriptModel {
         thinkingTokens = recovery.thinkingTokens
         if let status = recovery.status { await handle(.status(status)) }
         if let retry = recovery.retry { absorb(retry) }
-        if let quota = recovery.quota { await app.recordQuotas(AgentQuotaAdapters.quotas(fromRateLimitEvent: quota)) }
+        if let quota = recovery.quota { await recordQuotaReport(quota) }
         if isAwaitingPermission { statusLabel = "Waiting on you" }
     }
 
@@ -2053,6 +2133,7 @@ final class TranscriptModel {
                 await app.archiveIfRequested(
                     workspaceNow, endedIn: session.id, wasStopped: wasStoppedByHand
                 )
+                await app.holdIfRequested(workspaceNow, endedIn: session.id, wasStopped: wasStoppedByHand)
             }
 
             history.isFinalisingTurn = false
@@ -2146,7 +2227,7 @@ final class TranscriptModel {
             // Both backends converge on this one event, and until now it landed here and stopped.
             // The adapters recognise their own payload and decline the rest, so this one line
             // serves every backend that publishes an allowance and every backend that does not.
-            await app.recordQuotas(AgentQuotaAdapters.quotas(fromRateLimitEvent: raw))
+            await recordQuotaReport(raw)
 
         case .subagent(let signal):
             subagents.apply(signal)
@@ -2511,6 +2592,7 @@ final class TranscriptModel {
         await app.archiveIfRequested(
             workspaceNow, endedIn: session.id, wasStopped: wasStoppedByHand
         )
+        await app.holdIfRequested(workspaceNow, endedIn: session.id, wasStopped: wasStoppedByHand)
     }
 
 }
