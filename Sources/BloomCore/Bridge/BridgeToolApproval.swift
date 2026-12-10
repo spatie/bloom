@@ -140,6 +140,12 @@ public enum BridgeToolApproval {
         // piece of work stopped and asked the owner to rename the workspace by hand, and an ask
         // on this from a parent running unattended is the hung turn described above.
         "workspace_rename",
+        // Unlike the quick prompt writes below: a row lands in the band in front of the reader,
+        // an agent cannot touch a row the owner wrote, and update and remove return the old row.
+        "reference_list",
+        "reference_add",
+        "reference_update",
+        "reference_remove",
         // The only one of the four quick prompt tools on this list, and the only one of them a
         // parent can call unattended. It reads the owner's own library and changes nothing in it,
         // so the ask would carry nothing for a person to weigh, and an unanswered ask on a read is
