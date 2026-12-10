@@ -61,14 +61,8 @@ extension Store {
     }
 
     public func createAgentAccountProfile(kind: AgentKind, name: String) throws -> AgentAccountProfile {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, kind.canRunWorkspaces else {
-            throw AgentAccountProfileError.invalidNameOrProvider
-        }
         var profiles = try agentAccountProfiles()
-        guard !profiles.contains(where: {
-            $0.kind == kind && $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame
-        }) else { throw AgentAccountProfileError.duplicateName }
+        let trimmed = try Self.validatedName(name, kind: kind, among: profiles)
         let profile = AgentAccountProfile(kind: kind, name: trimmed)
         let home = agentAccountHome(profile)
         try FileManager.default.createDirectory(
@@ -76,9 +70,39 @@ extension Store {
             attributes: [.posixPermissions: 0o700]
         )
         profiles.append(profile)
+        try saveAgentAccountProfiles(profiles)
+        return profile
+    }
+
+    /// Only the label changes: the home directory is named by the id, so the CLI sign-in, the
+    /// threads under it and every binding to the profile stay where they are.
+    public func renameAgentAccountProfile(id: AgentAccountProfileID, to name: String) throws -> AgentAccountProfile {
+        var profiles = try agentAccountProfiles()
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else {
+            throw AgentAccountProfileError.unknownProfile
+        }
+        let others = profiles.filter { $0.id != id }
+        profiles[index].name = try Self.validatedName(name, kind: profiles[index].kind, among: others)
+        try saveAgentAccountProfiles(profiles)
+        return profiles[index]
+    }
+
+    private static func validatedName(
+        _ name: String, kind: AgentKind, among profiles: [AgentAccountProfile]
+    ) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, kind.canRunWorkspaces else {
+            throw AgentAccountProfileError.invalidNameOrProvider
+        }
+        guard !profiles.contains(where: {
+            $0.kind == kind && $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame
+        }) else { throw AgentAccountProfileError.duplicateName }
+        return trimmed
+    }
+
+    private func saveAgentAccountProfiles(_ profiles: [AgentAccountProfile]) throws {
         let data = try JSONEncoder().encode(profiles)
         try setSetting(Self.agentProfilesKey, String(decoding: data, as: UTF8.self))
-        return profile
     }
 
     /// A profile with saved conversations still owns their CLI thread. Refuse removal rather than
@@ -218,7 +242,7 @@ extension Store {
     }
 }
 
-public enum AgentAccountProfileError: Error {
+public enum AgentAccountProfileError: Error, Equatable {
     case invalidNameOrProvider
     case duplicateName
     case invalidIdentifier

@@ -15,6 +15,22 @@ public struct ProfileUsage: Sendable, Hashable, Identifiable {
     }
 }
 
+extension ProfileUsage {
+    /// Readings carried over to the profiles as Settings now holds them: in their order, under
+    /// their current name, without the removed ones. A profile with no reading yet waits for the
+    /// next poll rather than appearing empty.
+    public static func relabelled(
+        _ readings: [ProfileUsage], to profiles: [AgentAccountProfile]
+    ) -> [ProfileUsage] {
+        let byID = Dictionary(readings.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        return profiles.compactMap { profile in
+            guard var reading = byID[profile.id] else { return nil }
+            reading.profile = profile
+            return reading
+        }
+    }
+}
+
 extension AgentQuotaSources {
     /// Each home is asked concurrently, but results retain the order chosen in Settings. A failed
     /// ask keeps the previous reading; an answer with no windows or plan means signed out.
