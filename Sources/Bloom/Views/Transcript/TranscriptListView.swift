@@ -194,6 +194,7 @@ struct TranscriptListView: View {
     /// row at a different size is a different height, and an offset written down at one size is a
     /// point into a document laid out at another.
     @Environment(\.fontScale) private var fontScale
+    @Environment(\.workspaceColumnActivity) private var columnActivity
     @Environment(\.chatFont) private var chatFont
     /// And the line height, for the same reason: a step is points on every line of every
     /// paragraph, so a row at another step is another height.
@@ -911,7 +912,9 @@ struct TranscriptListView: View {
             fixedHeight: hasCompletedTurn ? 0 : nil,
             content: {
                 AnyView(
-                    StreamingTailView(transcript: transcript, hasCompletedTurn: hasCompletedTurn)
+                    StreamingTailView(
+                        transcript: transcript, hasCompletedTurn: hasCompletedTurn, column: columnActivity
+                    )
                         .frame(minHeight: activityMinimumHeight, alignment: .topLeading)
                         .padding(.horizontal, TranscriptLayout.inset)
                         .frame(maxWidth: .infinity, alignment: .leading)

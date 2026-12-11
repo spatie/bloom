@@ -27,9 +27,30 @@ import BloomCore
 /// follows it into the saved row, honouring Reduce Motion. Once per block, nothing per delta.
 struct StreamingRowView: View {
     let transcript: TranscriptModel
+    /// Behind another workspace the row reads the stream every `dormantRefresh` rather than per
+    /// delta: re-parsing the whole tail per delta there cost 5 to 14 times an idle window. Refreshing
+    /// at all bounds the catch-up a reader sees on returning mid-stream.
+    var column: WorkspaceColumnActivity?
+    @State private var held: HeldStream?
+    private static let dormantRefresh = Duration.seconds(2)
+
+    private struct HeldStream: Equatable {
+        var text: String
+        var thinking: String
+        var thinkingTokens: Int
+    }
+
+    /// Nil while the column is in front, and for the one pass before `held` is taken.
+    private var dormant: HeldStream? {
+        column?.isActive == false ? held : nil
+    }
+
+    private var streamingText: String { dormant?.text ?? transcript.streamingText }
+    private var streamingThinking: String { dormant?.thinking ?? transcript.streamingThinking }
+    private var thinkingTokens: Int { dormant?.thinkingTokens ?? transcript.thinkingTokens }
 
     private var hasVisibleStream: Bool {
-        !transcript.streamingThinking.isEmpty || !transcript.streamingText.isEmpty
+        !streamingThinking.isEmpty || !streamingText.isEmpty
     }
 
     /// Compaction is the one status that is not the agent working for you, so it is the one that
@@ -46,17 +67,17 @@ struct StreamingRowView: View {
         // Spacing 0, like the stored row list: each piece below carries the same padding its
         // persisted twin does, so replacing one with the other moves nothing.
         VStack(alignment: .leading, spacing: 0) {
-            if !transcript.streamingThinking.isEmpty {
+            if !streamingThinking.isEmpty {
                 StreamingThinkingView(
-                    text: transcript.streamingThinking,
-                    tokens: transcript.thinkingTokens
+                    text: streamingThinking,
+                    tokens: thinkingTokens
                 )
                 .transaction { $0.animation = nil }
                 .messageArrival(transcript.messageArrivals.stream(.thinking))
             }
 
-            if !transcript.streamingText.isEmpty {
-                ProseRowView(text: transcript.streamingText, isStreaming: true, copyText: nil)
+            if !streamingText.isEmpty {
+                ProseRowView(text: streamingText, isStreaming: true, copyText: nil)
                     // Streamed text arrives many times a second, and every one of those deltas
                     // runs through here. Nothing inside this block may carry an animation: see
                     // the note under `body`.
@@ -93,6 +114,20 @@ struct StreamingRowView: View {
                 let label = transcript.statusLabel ?? (transcript.isRunning ? "Working" : "Starting")
                 StreamingStatusView(mark: mark(for: label), text: label)
                     .transaction { $0.animation = nil }
+            }
+        }
+        .task(id: column?.isActive ?? true) {
+            guard column?.isActive == false else {
+                held = nil
+                return
+            }
+            while !Task.isCancelled {
+                let current = HeldStream(
+                    text: transcript.streamingText, thinking: transcript.streamingThinking,
+                    thinkingTokens: transcript.thinkingTokens
+                )
+                if current != held { held = current }
+                try? await Task.sleep(for: Self.dormantRefresh)
             }
         }
     }
