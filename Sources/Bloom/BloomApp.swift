@@ -86,6 +86,7 @@ struct BloomApp: App {
         if TranscriptLayoutProbe.isRequested { TranscriptLayoutProbe.schedule() }
         if TranscriptAppendProbe.isRequested { TranscriptAppendProbe.schedule() }
         if CommentFocusProbe.isRequested { CommentFocusProbe.schedule() }
+        if QuestionFocusProbe.isRequested { QuestionFocusProbe.schedule() }
         if MessageArrivalProbe.isRequested { MessageArrivalProbe.schedule() }
         if ArchiveFailureProbe.isRequested { ArchiveFailureProbe.schedule() }
         if StreamingRenderingProbe.isRequested { StreamingRenderingProbe.schedule() }
