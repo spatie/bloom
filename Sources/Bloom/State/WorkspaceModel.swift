@@ -504,7 +504,9 @@ final class WorkspaceModel {
         if let controls {
             openingControls = controls
         } else {
-            guard let resolved = try? await app.resolvedControls(for: repo) else { return nil }
+            guard let resolved = try? await app.resolvedControls(for: repo, beside: activeSession) else {
+                return nil
+            }
             openingControls = resolved
         }
         guard !app.isArchiving(workspace.id) else { return nil }
@@ -541,7 +543,8 @@ final class WorkspaceModel {
     ) async -> PaneContent? {
         guard let store, let repo = app.repo(for: workspace) else { return nil }
         let defaults = await AppDefaults.loadForNewSessions(
-            from: store, models: ComposerModelCatalog.shared.models
+            from: store, models: ComposerModelCatalog.shared.models,
+            workspace: activeSession.flatMap(LastModelChoice.init)
         )
         let loadedSettings = SettingsLoader.load(repo: workspace.path)
         let repoSettings = (try? await store.applyingProjectAgentDefaults(

@@ -2,8 +2,9 @@ import Testing
 import Foundation
 @testable import BloomCore
 
-/// The last footer choice feeds the next workspace, ranks below a default preset and a repository
-/// pin, and never lands a chat on a Codex model the account cannot run.
+/// The last footer choice feeds the next workspace, gives way to the model of the chat a new one
+/// opens beside, ranks below a default preset and a repository pin, and never lands a chat on a
+/// Codex model the account cannot run.
 @Suite("Last model choice", .scratchDirectory)
 struct LastModelChoiceTests {
     static let sol = LastModelChoice(model: "gpt-5.6-sol", effort: "low", backend: .codex)
@@ -33,6 +34,25 @@ struct LastModelChoiceTests {
         #expect(resolved.model == "gpt-5.6-sol")
         #expect(resolved.backend == .codex)
         #expect(resolved.effort == "low")
+    }
+
+    /// Fable picked in one workspace is the app-wide last choice; a chat opened in another
+    /// workspace still opens on the model that workspace's chat runs.
+    @Test func aWorkspaceChatOutranksTheLastChoice() async throws {
+        let store = try makeTestStore("last-model-choice-workspace")
+        try await LastModelChoice(model: "fable", effort: "high", backend: .claudeCode).save(to: store)
+        var sibling = Session(workspaceID: WorkspaceID("other"), title: "Chat")
+        sibling.model = "gpt-5.6-sol"
+        sibling.effort = "low"
+        sibling.agentKind = .codex
+
+        let defaults = await AppDefaults.loadForNewSessions(
+            from: store, workspace: LastModelChoice(sibling)
+        )
+        let resolved = ComposerDefaults.resolve(repo: RepoSettings(), app: defaults)
+        #expect(resolved.model == "gpt-5.6-sol")
+        #expect(resolved.effort == "low")
+        #expect(resolved.backend == .codex)
     }
 
     @Test func aDefaultPresetOutranksTheLastChoice() async throws {

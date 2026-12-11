@@ -317,15 +317,25 @@ public extension AppDefaults {
     ///
     /// A last choice the account cannot run is skipped rather than applied, so the next layer down
     /// answers instead of a chat opening on a model that refuses it. See `ModelAvailability`.
+    ///
+    /// - Parameter workspace: the model of the chat a new one opens beside, which takes the place
+    ///   of the app-wide last choice. That choice is written by every footer in every workspace, so
+    ///   picking Fable in one workspace used to open the next chat of an unrelated one on Fable.
     static func loadForNewSessions(
         from store: Store,
-        models: [AgentKind: [AgentModel]] = [:]
+        models: [AgentKind: [AgentModel]] = [:],
+        workspace: LastModelChoice? = nil
     ) async -> AppDefaults {
         let defaults = await load(from: store)
         if let preset = await ModelPresetList.load(from: store).defaultPreset {
             return defaults.applying(preset)
         }
-        guard let last = await LastModelChoice.load(from: store),
+        let candidate: LastModelChoice? = if let workspace {
+            workspace
+        } else {
+            await LastModelChoice.load(from: store)
+        }
+        guard let last = candidate,
               ModelAvailability.isUsable(model: last.model, on: last.backend, models: models)
         else { return defaults }
         return defaults.applying(last)
