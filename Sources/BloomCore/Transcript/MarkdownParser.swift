@@ -370,10 +370,18 @@ private func setextLevel(_ source: String) -> Int? {
     return nil
 }
 
+/// Asked of every line on every parse, so prose is turned away at its first character without
+/// copying the line. Leading indentation needs no trimming: every whitespace character is skipped.
 private func isThematicBreak(_ source: String) -> Bool {
-    let compact = trimUpToThreeSpaces(source).filter { !$0.isWhitespace }
-    guard compact.count >= 3, let first = compact.first, first == "-" || first == "*" || first == "_" else { return false }
-    return compact.allSatisfy { $0 == first }
+    guard let first = source.first(where: { !$0.isWhitespace }), first == "-" || first == "*" || first == "_" else {
+        return false
+    }
+    var count = 0
+    for character in source where !character.isWhitespace {
+        guard character == first else { return false }
+        count += 1
+    }
+    return count >= 3
 }
 
 private func quoteContent(_ source: String) -> String? {
@@ -493,15 +501,24 @@ private enum InlineParser {
         }
     }
 
+    /// The scanner emits plain text a character at a time. Joined in one buffer, because rebuilding
+    /// the last run for each character copied the whole run again every time.
     private static func coalesced(_ input: [MarkdownInline]) -> [MarkdownInline] {
         var result: [MarkdownInline] = []
+        var pending = ""
+        var hasPending = false
         for value in input {
-            if case let .text(text) = value, case let .text(previous)? = result.last {
-                result[result.count - 1] = .text(previous + text)
-            } else {
-                result.append(value)
+            if case let .text(text) = value {
+                pending += text
+                hasPending = true
+                continue
             }
+            if hasPending { result.append(.text(pending)) }
+            pending = ""
+            hasPending = false
+            result.append(value)
         }
+        if hasPending { result.append(.text(pending)) }
         return result
     }
 
@@ -607,7 +624,9 @@ private enum InlineParser {
         }
 
         mutating func consumeDelimited(_ marker: String, make: ([MarkdownInline]) -> MarkdownInline, into result: inout [MarkdownInline]) -> Bool {
-            guard source[cursor...].hasPrefix(marker) else { return false }
+            // Asked at every character for each marker: the generic prefix test only once the
+            // first character matches.
+            guard source[cursor] == marker.first, source[cursor...].hasPrefix(marker) else { return false }
             let contentStart = source.index(cursor, offsetBy: marker.count)
             guard contentStart < source.endIndex, let close = source.range(of: marker, range: contentStart..<source.endIndex)?.lowerBound, close > contentStart else { return false }
             result.append(make(InlineParser.parse(String(source[contentStart..<close]), allowedSchemes: allowedSchemes)))
