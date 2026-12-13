@@ -51,6 +51,14 @@ public enum TabDefaults {
         stripPrefix + workspaceID.rawValue
     }
 
+    /// Which tab one workspace was in, so a relaunch opens on it rather than on the first chat.
+    /// Shares no prefix with the three keys above, for the reason `stripPrefix` gives.
+    public static let selectionPrefix = "center.selection."
+
+    public static func selectionKey(_ workspaceID: WorkspaceID) -> String {
+        selectionPrefix + workspaceID.rawValue
+    }
+
     /// `TerminalSplitStore`'s pane tree, per tab, and the second half of what the census reads.
     /// Same argument as `tabListPrefix`: a tab whose tree cannot be found reads as a single pane,
     /// so every pane the user split off would look unreachable and be swept.
