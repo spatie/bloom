@@ -473,7 +473,9 @@ final class WorkspaceModel {
         )
         SwitchTrace.mark("sessions.assigned", workspace: workspace.id)
         if activeSessionID == nil || !sessions.contains(where: { $0.id == activeSessionID }) {
-            activeSessionID = sessions.first { $0.sideConversationParentID == nil }?.id
+            let remembered = WorkspaceTabsStore.shared.rememberedChat(in: workspace.id)
+                .flatMap { chat in sessions.first { $0.id == chat } }
+            activeSessionID = (remembered ?? sessions.first { $0.sideConversationParentID == nil })?.id
         } else {
             // The setter above prepares the transcript for us. This is the other branch, where the
             // active session has not moved and the transcript may still be the one this launch has
