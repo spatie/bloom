@@ -39,6 +39,21 @@ public struct PermissionScopeOffer: Sendable, Hashable {
             return PermissionScopeOffer(scopes: [.once], explanation: reasonThereIsNoRule(for: ask))
         }
 
+        // A session rule is kept by the agent, which cannot look inside a batch, so there is no
+        // session scope to offer. A project rule is kept by Bloom, which can. See
+        // `BrowserBatchPermission`.
+        if BrowserBatchPermission.isBatch(ask.toolName) {
+            guard let project, !project.isEmpty else {
+                return PermissionScopeOffer(
+                    scopes: [.once], explanation: PermissionScope.once.consequence(rule: ask.ruleText, project: "")
+                )
+            }
+            return PermissionScopeOffer(
+                scopes: [.project, .once],
+                explanation: PermissionScope.project.consequence(rule: ask.ruleText, project: project)
+            )
+        }
+
         guard let project, !project.isEmpty else {
             return PermissionScopeOffer(
                 scopes: [.session, .once],

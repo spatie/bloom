@@ -35,6 +35,14 @@ extension Store {
                          [.text(sessionID)]).first?.int("c") ?? 0)
     }
 
+    /// Where the last message a person sent in this chat stands, or nil when there is none.
+    public func lastUserSeq(sessionID: SessionID) throws -> Int? {
+        try db.query(
+            "SELECT MAX(seq) AS seq FROM messages WHERE session_id = ? AND kind = ?",
+            [.text(sessionID), .text(MessageKind.user.rawValue)]
+        ).first?.int("seq").map(Int.init)
+    }
+
     public func nextSeq(sessionID: SessionID) throws -> Int {
         let rows = try db.query(
             "SELECT COALESCE(MAX(seq), -1) AS m FROM messages WHERE session_id = ?",

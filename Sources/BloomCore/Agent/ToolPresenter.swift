@@ -539,7 +539,8 @@ public enum ToolPresenter {
         return ToolPresentation(
             glyph: glyph,
             label: label,
-            detail: firstScalar(input),
+            detail: BrowserBatchPermission.outline(toolName: name, input: input).map { oneLine($0) }
+                ?? firstScalar(input),
             tint: .neutral
         )
     }

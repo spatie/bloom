@@ -79,6 +79,10 @@ public enum GrokPermission {
     public static func optionID(for decision: PermissionDecision, in request: GrokPermissionRequest) -> String? {
         let wanted: [String]
         switch decision {
+        // Grok would remember the whole tool, which is every batch there could be. What was
+        // granted is kept by Bloom, command by command. See `BrowserBatchPermission`.
+        case .allow where BrowserBatchPermission.isBatch(GrokTranslation.toolName(for: request.toolCall)):
+            return request.options.first { $0.kind == "allow_once" }?.id
         case .allow(.once), .answer, .approvePlan:
             wanted = ["allow_once"]
         case .allow(.session), .allow(.project):

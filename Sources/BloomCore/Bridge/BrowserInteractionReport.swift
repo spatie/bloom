@@ -6,26 +6,39 @@ import Foundation
 /// Here rather than in the window because each of these is a decision about what went wrong and
 /// what to do next, and the window is the one place nothing can test.
 public enum BrowserInteractionReport {
-    /// What every answer that used a reference says when the reference no longer names anything.
+    /// What every answer that used a reference says when there was nothing to act on.
     ///
-    /// **It says what to do and stops short of saying which of the two happened**, because it
-    /// cannot tell: a reference the page has forgotten looks the same whether a snapshot replaced
-    /// it or a navigation cleared it. It used to name both causes as though the list were
-    /// exhaustive, and for a while it was wrong about both: the references were being lost to a
-    /// third thing entirely, and the next person to read this sentence went looking for a
-    /// navigation that had never happened. See `BrowserSession.agentWorld`, which is what it was.
+    /// **Each cause has its own sentence, because the page can now tell them apart.** They used to
+    /// share one, which named a snapshot and a navigation as though the list were exhaustive, and
+    /// for a while the references were being lost to a third thing entirely. The next person to
+    /// read that sentence went looking for a navigation that had never happened. See
+    /// `BrowserSession.agentWorld`, which is what it was.
     static func lost(_ word: String, ref: BrowserElementRef) -> BrowserPaneAnswer? {
         switch word {
-        case "missing":
+        case "unknown":
             return .refused(
-                "There is no \(ref.label) on this page any more. A reference lasts until the next "
-                    + "browser_snapshot or until the page navigates, and Bloom cannot tell which "
-                    + "of those happened here. Take a new snapshot and use a reference from it."
+                "No snapshot has given out \(ref.label). Take one and use a reference from it."
             )
-        case "detached":
+        case "unloaded":
             return .refused(
-                "\(ref.label) is no longer on the page: it was removed or drawn again since the "
-                    + "snapshot. Take a new snapshot."
+                "\(ref.label) is from a document that is no longer loaded: the page navigated since "
+                    + "that snapshot, or it was taken in another browser. Nothing was done. Take a "
+                    + "new snapshot and use a reference from it."
+            )
+        case "retired":
+            return .refused(
+                "\(ref.label) left the page, and a snapshot taken since lists what is there now. "
+                    + "Nothing was done. Use a reference from the latest snapshot."
+            )
+        case "gone":
+            return .refused(
+                "\(ref.label) is no longer on the page, and nothing with the same role and name has "
+                    + "taken its place. Nothing was done. Take a new snapshot."
+            )
+        case "ambiguous":
+            return .refused(
+                "\(ref.label) was drawn again since the snapshot, and more than one element could be "
+                    + "it, so Bloom did not guess. Nothing was done. Take a new snapshot."
             )
         case "disabled":
             return .refused("\(ref.label) is disabled, so Bloom left it alone.")
@@ -40,9 +53,16 @@ public enum BrowserInteractionReport {
     )
 
     /// What follows every outline: how to use it, and what a reference is good for.
+    ///
+    /// It names `browser_batch` because this is where the next steps are decided. Measured on the
+    /// dev build: an agent handed a form loaded the single tools by name, never read the batch's
+    /// own description, and filled in the form with seven calls.
     public static let snapshotFooter = """
-        Pass a reference such as e3 to browser_click, browser_fill or browser_press. References \
-        stop working when the page navigates or you take another snapshot.
+        Pass a reference such as e3 to browser_click, browser_fill or browser_press. For more than \
+        one step, such as filling in a form, send them all in one browser_batch call instead: \
+        {"commands": [["fill", "@e3", "some text"], ["click", "@e4"]], "bail": true}. A fill also \
+        chooses the option of a combobox, and a click ticks a checkbox. A reference lasts as long \
+        as its element, across snapshots, and stops working when another page loads.
         """
 
     public static func click(_ answer: [String], ref: BrowserElementRef) -> BrowserPaneAnswer {
@@ -55,7 +75,7 @@ public enum BrowserInteractionReport {
                 + "describes it), so a person clicking there would have hit that instead. The "
                 + "click went to \(ref.label) itself."
         }
-        sentence += " If it changed the page, take a new snapshot before using another reference."
+        sentence += " If it opened another page, take a new snapshot before using another reference."
         return .told(sentence)
     }
 
@@ -111,7 +131,7 @@ public enum BrowserInteractionReport {
     public static func wait(_ wait: BrowserWait, _ outcome: BrowserWait.Outcome) -> BrowserPaneAnswer {
         switch outcome {
         case .met(let elapsed): .told(wait.report(met: true, afterMilliseconds: elapsed))
-        case .timedOut(let elapsed): .told(wait.report(met: false, afterMilliseconds: elapsed))
+        case .timedOut(let elapsed): .unmet(wait.report(met: false, afterMilliseconds: elapsed))
         case .badSelector:
             .refused("That is not a CSS selector the page can read. Check it, or wait for 'text' instead.")
         }

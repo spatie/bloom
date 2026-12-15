@@ -55,7 +55,7 @@ enum BrowserPaneRun {
             return .failure(refusal.sentence)
         case .success(let command):
             switch await drive(command, workspaceID) {
-            case .told(let sentence): return BridgeToolResult(text: sentence)
+            case .told(let sentence), .unmet(let sentence): return BridgeToolResult(text: sentence)
             case .reported(let value): return .json(value)
             case .pictured(let png, let sentence): return picture(png, saying: sentence)
             case .refused(let refusal): return .failure(refusal)

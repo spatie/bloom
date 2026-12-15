@@ -49,8 +49,9 @@ public struct BrowserSnapshotTool: BridgeToolHandling {
 
             \(BrowserPaneArgument.sentence)
 
-            Take one before acting on a page, and again after anything that changes it: references \
-            stop working when the page navigates or you take another snapshot. At most \
+            Take one before acting on a page, and again after anything that changes it. An element \
+            keeps its reference across snapshots for as long as it is on the page, a new one gets a \
+            new reference, and every reference stops working when another page loads. At most \
             \(BrowserPageOutline.limit) elements are listed. Password fields show their length, \
             never their value.
 
@@ -89,7 +90,8 @@ public struct BrowserClickTool: BridgeToolHandling {
         description: """
             Click an element of a browser pane, named by the reference browser_snapshot gave it. \
             It scrolls the element into view and sends it the events a mouse click would, so links \
-            follow, buttons submit and checkboxes toggle.
+            follow, buttons submit and checkboxes toggle. For several steps in a row, use \
+            browser_batch.
 
             'ref' is required. \(BrowserPaneArgument.sentence)
 
@@ -136,7 +138,8 @@ public struct BrowserFillTool: BridgeToolHandling {
             Put text into a field of a browser pane, replacing what was there, or choose an option \
             of a menu by its label or value. The field is named by the reference browser_snapshot \
             gave it. It works with text fields, text areas, rich text editors and select menus; use \
-            browser_click for checkboxes and radio buttons.
+            browser_click for checkboxes and radio buttons. For a form with several fields, use \
+            browser_batch.
 
             'ref' and 'text' are required. An empty 'text' clears the field. \
             \(BrowserPaneArgument.sentence)

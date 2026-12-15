@@ -293,15 +293,16 @@ public struct BrowserWait: Sendable, Equatable {
     }
 
     private static func milliseconds(_ seconds: Double) -> Result<Int, PaneRefusal> {
-        let value = Int((seconds * 1_000).rounded())
-        guard value >= minimumMilliseconds, value <= maximumMilliseconds else {
+        // Judged before it is an `Int`, which traps on infinity, on NaN and on anything too large.
+        let value = (seconds * 1_000).rounded()
+        guard value >= Double(minimumMilliseconds), value <= Double(maximumMilliseconds) else {
             return .failure(
                 PaneRefusal(
                     "'timeout' is between 0.1 and \(maximumMilliseconds / 1_000) seconds."
                 )
             )
         }
-        return .success(value)
+        return .success(Int(value))
     }
 
     /// What the tool says when the wait is over, either way.

@@ -351,9 +351,11 @@ public final class BridgeServer: Sendable {
             // retirement must also revoke clients that were already connected.
             guard let identity = registry.identity(forToken: hello.token) else { break }
             let dispatch = BridgeDispatch(store: store, identity: identity, toolbox: toolbox)
-            if let reply = await dispatch.respond(to: line) {
-                connection.writeLine(reply)
+            let request = MCPRequest.decode(line)?.replyID
+            let reply = await BridgeCall.$isWanted.withValue({ connection.isWaiting(for: request) }) {
+                await dispatch.respond(to: line)
             }
+            if let reply { connection.writeLine(reply) }
         }
         connection.close()
     }
