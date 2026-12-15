@@ -31,20 +31,28 @@ import BloomCore
 /// the same reason `SidebarWorkspaceRow` keeps `WorkspaceRow` a pure function of its inputs.
 struct PendingWorkspaceRow: View {
     var pending: PendingWorkspace
+    /// The project's name above the workspace's, when the stored row that replaces this one will
+    /// carry it. Asked by the same rule, so the swap does not change the row's height. See
+    /// `StatusProjectLabelling`.
+    var projectLabel: String?
 
     @Environment(\.sidebarRowIndent) private var rowIndent
 
     var body: some View {
         Label {
             HStack(spacing: Metrics.spacing) {
-                Text(pending.name)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    // A shade back from a workspace row's name, which is the one thing that says
-                    // this row is not yet something you can go to. Not far back: it is the name
-                    // the workspace is about to have, the reader chose it a second ago, and a row
-                    // faded to a placeholder grey would read as disabled rather than as arriving.
-                    .foregroundStyle(Palette.textSecondary)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let projectLabel { SidebarProjectLabel(name: projectLabel) }
+                    Text(pending.name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        // A shade back from a workspace row's name, which is the one thing that
+                        // says this row is not yet something you can go to. Not far back: it is
+                        // the name the workspace is about to have, the reader chose it a second
+                        // ago, and a row faded to a placeholder grey would read as disabled
+                        // rather than as arriving.
+                        .foregroundStyle(Palette.textSecondary)
+                }
 
                 Spacer(minLength: 0)
             }

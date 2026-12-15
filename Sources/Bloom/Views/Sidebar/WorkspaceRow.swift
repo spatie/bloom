@@ -36,11 +36,10 @@ struct WorkspaceRow: View {
     var isRunning: Bool
     var isAwaitingPermission = false
     var isStarting = false
-    /// The project's name, drawn in small type above the workspace's own, and only when the status
-    /// view is drawing several projects: there the rows of each are interleaved by what every
-    /// agent is doing, so nothing else on the row says where the work lives. Nil in the project
-    /// view, where the header above the row already says it, and in a status view of one project,
-    /// which names it once instead. See `StatusProjectLabelling`.
+    /// The project's name, drawn in small type above the workspace's own, when no header above the
+    /// row says which project it is: the status view of several projects. Nil in the project view,
+    /// where the header above the row already says it, and in a status view of one project, which
+    /// names it once instead. See `StatusProjectLabelling`.
     var projectLabel: String?
     /// How many subagents the running turn has, and whether their rows are open.
     ///
@@ -176,7 +175,7 @@ struct WorkspaceRow: View {
                             // control still takes clicks: hovering a row put a "Show subagents"
                             // hit target nobody could see just inboard of the archive box, so
                             // reaching for the archive occasionally folded a fan-out instead. The
-                            // counts and the tile beside it need no such line, because a label
+                            // counts beside it need no such line, because a label
                             // takes nothing either way.
                             .allowsHitTesting(!controlsShown)
                     }
@@ -254,12 +253,7 @@ struct WorkspaceRow: View {
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let projectLabel {
-                Text(projectLabel)
-                    .font(Typo.micro)
-                    .foregroundStyle(isEmphasized ? Palette.textInverted : Palette.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .accessibilityHidden(true)
+                SidebarProjectLabel(name: projectLabel, isEmphasized: isEmphasized)
             }
             HStack(spacing: Metrics.spacing) {
                 WorkspaceNameText(workspace, isUnread: workspace.unread)

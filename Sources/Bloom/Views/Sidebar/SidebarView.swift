@@ -591,7 +591,12 @@ struct SidebarView: View {
             // notice below. It fades in like any other row that turns up: the tracker was
             // handed its id in `regroup`, which is also what stops the stored row fading
             // in over the top of it a moment later. See `PendingWorkspaceRow`.
-            PendingWorkspaceRow(pending: pending)
+            PendingWorkspaceRow(
+                pending: pending,
+                projectLabel: namesProject
+                    ? app.repos.first { $0.id == pending.repoID }?.name
+                    : nil
+            )
                 .arrivingRow(arrival.isArriving(pending.id))
                 .selectionDisabled()
                 .moveDisabled(true)
@@ -955,6 +960,11 @@ struct SidebarView: View {
         }
     }
 
+    /// Whether a row has to say its own project. The rule is `StatusProjectLabelling`'s, in the core.
+    private var namesProject: Bool {
+        statusLabelling.namesProjectOnRow(inStatusView: grouping == .status)
+    }
+
     /// One workspace in the native sidebar list.
     private func workspaceRow(_ workspace: Workspace, projectName: String) -> some View {
         let target = SidebarSelection.workspace(workspace.id)
@@ -962,9 +972,10 @@ struct SidebarView: View {
             workspace: workspace,
             arrival: arrival,
             projectName: projectName,
-            // Only the status view of several projects, where no header above the row says which
-            // project this is. A single project is named once. See `StatusProjectLabelling`.
-            projectLabel: grouping == .status && statusLabelling == .perRow ? projectName : nil,
+            // Where no header above the row says which project this is: the status view of several
+            // projects. A single project in the status view is named once instead. See
+            // `StatusProjectLabelling`.
+            projectLabel: namesProject ? projectName : nil,
             isShowingSubagents: subagentDisclosure.shows(workspace.id),
             onToggleSubagents: { toggleSubagents(workspace.id) },
             showsDiffStats: showsDiffStats,

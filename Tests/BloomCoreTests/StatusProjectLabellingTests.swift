@@ -24,8 +24,10 @@ struct StatusProjectLabellingTests {
         #expect(StatusProjectLabelling.of([bloom, bloom, bloom, api]) == .perRow)
     }
 
-    @Test func projectsSharingAStatusAreStillTwoProjects() {
-        // The case a section heading cannot carry: both are Needs you, and neither name is right.
-        #expect(StatusProjectLabelling.of([bloom, api, bloom, api]) == .perRow)
+    @Test func onlyTheStatusViewOfSeveralProjectsNamesItsRows() {
+        #expect(StatusProjectLabelling.perRow.namesProjectOnRow(inStatusView: true))
+        #expect(!StatusProjectLabelling.perRow.namesProjectOnRow(inStatusView: false))
+        #expect(!StatusProjectLabelling.scope(bloom).namesProjectOnRow(inStatusView: true))
+        #expect(!StatusProjectLabelling.none.namesProjectOnRow(inStatusView: true))
     }
 }

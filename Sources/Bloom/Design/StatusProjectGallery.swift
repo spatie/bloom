@@ -76,6 +76,8 @@ struct StatusProjectGallery: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.windowBackground)
         .environment(app)
+        // The status view's own, which is none: the list's inset stands in for it on this page.
+        .environment(\.sidebarRowIndent, 0)
     }
 
     private func pane(_ title: String, @ViewBuilder rows: () -> some View) -> some View {

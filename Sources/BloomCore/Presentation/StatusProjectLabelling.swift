@@ -32,4 +32,12 @@ public enum StatusProjectLabelling: Equatable, Sendable {
         }
         return only.map(Self.scope) ?? .none
     }
+
+    /// Whether a row has to carry its project's name itself, because no header or line above it
+    /// says which project it is: only in the status view, and only when it is drawing several
+    /// projects. A worktree still being cut asks the same question as a stored row, so the two
+    /// agree and one can replace the other without changing height.
+    public func namesProjectOnRow(inStatusView: Bool) -> Bool {
+        inStatusView && self == .perRow
+    }
 }
