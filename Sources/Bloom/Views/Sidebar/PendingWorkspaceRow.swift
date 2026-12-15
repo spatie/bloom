@@ -31,10 +31,13 @@ import BloomCore
 /// the same reason `SidebarWorkspaceRow` keeps `WorkspaceRow` a pure function of its inputs.
 struct PendingWorkspaceRow: View {
     var pending: PendingWorkspace
-    /// The project's name above the workspace's, when the stored row that replaces this one will
-    /// carry it. Asked by the same rule, so the swap does not change the row's height. See
-    /// `StatusProjectLabelling`.
-    var projectLabel: String?
+    /// The project this workspace is being cut in, which VoiceOver is always told, as it is by the
+    /// stored row that replaces this one.
+    var projectName: String?
+    /// Whether the name is also drawn, above the workspace's own, because this row opens a run of
+    /// one project's rows. Asked of the same rule as a stored row, and in place the swap does not
+    /// change the row's height. See `StatusProjectLabelling.namedRows`.
+    var showsProjectName = false
 
     @Environment(\.sidebarRowIndent) private var rowIndent
 
@@ -42,7 +45,7 @@ struct PendingWorkspaceRow: View {
         Label {
             HStack(spacing: Metrics.spacing) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let projectLabel { SidebarProjectLabel(name: projectLabel) }
+                    if showsProjectName, let projectName { SidebarProjectLabel(name: projectName) }
                     Text(pending.name)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -65,9 +68,9 @@ struct PendingWorkspaceRow: View {
         // a second label so a screen reader says the name and then what is happening to it.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(pending.name))
-        // The project is spoken here because the label above is hidden from VoiceOver, and the
-        // stored row that replaces this one says its project too.
-        .accessibilityValue(Text(projectLabel.map { "Creating, in \($0)" } ?? "Creating"))
+        // Spoken here whether or not it is drawn: the drawn label is hidden from VoiceOver, and the
+        // stored row that replaces this one says its project either way.
+        .accessibilityValue(Text(projectName.map { "Creating, in \($0)" } ?? "Creating"))
         .help("Creating this workspace")
     }
 }

@@ -6,8 +6,8 @@ import BloomCore
 /// With one project in the list a name on every row would say the same word down the whole pane,
 /// and no name leaves the reader without a way to tell whose list this is. So it is said once, at
 /// the top, with the project's tile and a hairline under it that separates the scope from the
-/// sections it applies to. Several projects name themselves per row instead, and this row is not
-/// built. See `StatusProjectLabelling`.
+/// sections it applies to. Several projects name the first row of each run instead, and this row is
+/// not built. See `StatusProjectLabelling`.
 ///
 /// Set in the label size rather than the heading's micro caps: it names a thing, where the
 /// headings under it classify the work.

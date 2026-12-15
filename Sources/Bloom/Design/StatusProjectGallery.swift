@@ -4,8 +4,8 @@ import BloomCore
 /// The status view's two ways of saying which project a row belongs to, drawn by the real rows.
 ///
 /// In that view the rows of every project are interleaved by what each agent is doing, so what
-/// names the project depends on how many are in the list: each row names its own when there are
-/// several, and one line above the sections names it when there is one. The decision is
+/// names the project depends on how many are in the list: the first row of each run of one
+/// project's rows names it when there are several, and one line above the sections names it when there is one. The decision is
 /// `StatusProjectLabelling`; this page is what it looks like, so the two can be judged beside the
 /// plain project view's rows rather than described. Nothing on it is hand drawn: the rows are
 /// `WorkspaceRow` and the scope line is `SidebarStatusScopeRow`.
@@ -39,12 +39,15 @@ struct StatusProjectGallery: View {
     private static let several: [(SidebarStatusGroup, [Sample])] = [
         (.needsYou, [
             Sample(repo: bloom, name: "show project name in list", isAwaitingPermission: true),
+            Sample(repo: bloom, name: "retry the webhook", isAwaitingPermission: true),
             Sample(repo: api, name: "rate limit headers", isAwaitingPermission: true),
         ]),
-        (.readyToRead, [Sample(repo: mobile, name: "checks that go quiet", unread: true)]),
         (.idle, [
-            Sample(repo: bloom, name: "one door out", changed: true),
+            Sample(repo: mobile, name: "one door out", changed: true),
+            Sample(repo: mobile, name: "drop the old route"),
             Sample(repo: mobile, name: "fix the carry-on binding when the account switches"),
+            Sample(repo: bloom, name: "explain X in ten paragraphs"),
+            Sample(repo: bloom, name: "test run"),
         ]),
     ]
 
@@ -63,7 +66,7 @@ struct StatusProjectGallery: View {
                 .font(Typo.title)
 
             HStack(alignment: .top, spacing: 20) {
-                pane("Several projects: each row names its own") { list(Self.several, labelled: true) }
+                pane("Several projects: a name opens each run") { list(Self.several, labelled: true) }
                 pane("One project: named once, above the list") {
                     SidebarStatusScopeRow(repo: Self.bloom)
                         .frame(minHeight: Self.listRowMinimum)
@@ -100,7 +103,10 @@ struct StatusProjectGallery: View {
                 )
                 .padding(.leading, SidebarMetrics.rowIndent)
                 .frame(height: 28)
-                ForEach(samples) { row($0, labelled: labelled) }
+                let starts = StatusProjectLabelling.runStarts(samples.map(\.repo.id))
+                ForEach(Array(samples.enumerated()), id: \.element.id) { index, sample in
+                    row(sample, labelled: labelled && starts[index])
+                }
             }
         }
     }
@@ -140,7 +146,7 @@ extension Gallery {
     static let statusProject = Gallery(
         name: "status-project",
         title: "Status view: which project?",
-        size: CGSize(width: 620, height: 480),
+        size: CGSize(width: 620, height: 560),
         needsFocus: false,
         view: { app in AnyView(StatusProjectGallery(app: app)) }
     )

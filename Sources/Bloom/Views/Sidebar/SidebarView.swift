@@ -96,9 +96,10 @@ struct SidebarView: View {
     /// being removed and reinserted, with nothing to animate it. This changes when, and only when,
     /// a row moves, so a status update that moves nothing puts the list into no transaction.
     @State private var statusArrangement: [String] = []
-    /// How the status view is naming projects right now. Written with the rows it describes, so a
-    /// row never draws a label the run it sits in does not expect.
-    @State private var statusLabelling = StatusProjectLabelling.none
+    /// The rows that open a run of one project's rows in the status view of several projects, and
+    /// so say their project. Written with the rows it describes, so a row never draws a label the
+    /// run it sits in does not expect. Empty in the project view. See `StatusProjectLabelling`.
+    @State private var statusNamedRows: Set<WorkspaceID> = []
     /// The selected workspace that stays in Ready to read until it is left. See
     /// `SidebarReadingHold`.
     @State private var readingHold: WorkspaceID?
@@ -593,9 +594,8 @@ struct SidebarView: View {
             // in over the top of it a moment later. See `PendingWorkspaceRow`.
             PendingWorkspaceRow(
                 pending: pending,
-                projectLabel: namesProject
-                    ? app.repos.first { $0.id == pending.repoID }?.name
-                    : nil
+                projectName: app.repos.first { $0.id == pending.repoID }?.name,
+                showsProjectName: statusNamedRows.contains(pending.id)
             )
                 .arrivingRow(arrival.isArriving(pending.id))
                 .selectionDisabled()
@@ -759,6 +759,7 @@ struct SidebarView: View {
     private func builtRows() -> [SidebarPaneRow] {
         switch grouping {
         case .projects:
+            statusNamedRows = []
             return SidebarPaneRow.rows(
                 groups,
                 showingEmptyProjects: showsEmptyProjects,
@@ -781,12 +782,11 @@ struct SidebarView: View {
             statusArrangement = listing.sections.flatMap { section in
                 section.workspaces.map { section.group.rawValue + ":" + $0.id.rawValue }
             }
-            let labelling = StatusProjectLabelling.of(listing: listing, pending: app.pendingWorkspaces)
-            statusLabelling = labelling
+            statusNamedRows = StatusProjectLabelling.namedRows(in: listing, pending: app.pendingWorkspaces)
             return SidebarStatusRows.rows(
                 listing: listing,
                 projectName: { names[$0] ?? "" },
-                labelling: labelling,
+                labelling: StatusProjectLabelling.of(listing: listing, pending: app.pendingWorkspaces),
                 folded: foldedStatusGroups,
                 crew: app.crew(of:),
                 subagents: app.subagents(of:),
@@ -958,11 +958,6 @@ struct SidebarView: View {
         }
     }
 
-    /// Whether a row has to say its own project. The rule is `StatusProjectLabelling`'s, in the core.
-    private var namesProject: Bool {
-        statusLabelling.namesProjectOnRow(inStatusView: grouping == .status)
-    }
-
     /// One workspace in the native sidebar list.
     private func workspaceRow(_ workspace: Workspace, projectName: String) -> some View {
         let target = SidebarSelection.workspace(workspace.id)
@@ -970,10 +965,9 @@ struct SidebarView: View {
             workspace: workspace,
             arrival: arrival,
             projectName: projectName,
-            // Where no header above the row says which project this is: the status view of several
-            // projects. A single project in the status view is named once instead. See
-            // `StatusProjectLabelling`.
-            projectLabel: namesProject ? projectName : nil,
+            // Where no header above the row says which project this is: the first row of each run
+            // in the status view of several projects, which `StatusProjectLabelling` picks out.
+            projectLabel: statusNamedRows.contains(workspace.id) ? projectName : nil,
             isShowingSubagents: subagentDisclosure.shows(workspace.id),
             onToggleSubagents: { toggleSubagents(workspace.id) },
             showsDiffStats: showsDiffStats,

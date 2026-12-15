@@ -22,7 +22,7 @@ struct SidebarWorkspaceRow: View {
     /// See `body`, and `RepoHeaderRow.name` for why this is words rather than an outline level.
     var projectName: String
     /// The project's name, when the row has to say it itself because no header above it does: the
-    /// status view of several projects. See `WorkspaceRow.projectLabel`.
+    /// first row of each run in the status view of several projects. See `WorkspaceRow.projectLabel`.
     var projectLabel: String?
     /// Whether this workspace's subagent rows are open. The set lives in `SidebarView`, because the
     /// rows it controls are built there.

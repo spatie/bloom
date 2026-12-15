@@ -3,7 +3,7 @@ import BloomCore
 
 /// The project's name in small type above a workspace's own, for a row that has to say it itself.
 ///
-/// One view for the stored row and for the row of a worktree still being cut, so the second can be
+/// Opens a run of one project's rows. One view for the stored row and for the row of a worktree still being cut, so the second can be
 /// replaced by the first without the name moving. See `StatusProjectLabelling`.
 struct SidebarProjectLabel: View {
     var name: String
@@ -16,6 +16,9 @@ struct SidebarProjectLabel: View {
             .foregroundStyle(isEmphasized ? Palette.textInverted : Palette.textTertiary)
             .lineLimit(1)
             .truncationMode(.tail)
+            // Room above it, because it opens a run: the name is what separates one project's rows
+            // from the last one's, and with none the label sits against the row above.
+            .padding(.top, Metrics.spacingSmall)
             .accessibilityHidden(true)
     }
 }
