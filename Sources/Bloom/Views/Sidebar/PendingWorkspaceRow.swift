@@ -65,7 +65,9 @@ struct PendingWorkspaceRow: View {
         // a second label so a screen reader says the name and then what is happening to it.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(pending.name))
-        .accessibilityValue(Text("Creating"))
+        // The project is spoken here because the label above is hidden from VoiceOver, and the
+        // stored row that replaces this one says its project too.
+        .accessibilityValue(Text(projectLabel.map { "Creating, in \($0)" } ?? "Creating"))
         .help("Creating this workspace")
     }
 }
