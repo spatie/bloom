@@ -312,6 +312,48 @@ struct BridgeShimTests {
         #expect(await process.exitStatus == BridgeShim.Exit.ok)
     }
 
+    /// A withdrawal read before the call has left is held back, because the first line Bloom takes
+    /// on a connection is the hello and the call has to come before the line that ends it.
+    @Test(
+        "a withdrawn call is passed on after the call it withdraws", .timeLimit(.minutes(1)),
+        arguments: [true, false]
+    )
+    func passesOnAWithdrawal(beforeTheCallLeaves: Bool) async throws {
+        let socketPath = scratchSocket()
+        let (received, continuation) = AsyncStream.makeStream(of: String.self)
+        defer { continuation.finish() }
+        let welcome = String(decoding: try JSONEncoder().encode(BridgeWelcome.accepting()), as: UTF8.self)
+        let listener = try UnixSocketListener(path: socketPath) { connection in
+            Task {
+                var requests = connection.lines.makeAsyncIterator()
+                _ = await requests.next()
+                connection.writeLine(welcome)
+                while let line = await requests.next() { continuation.yield(line) }
+            }
+        }
+        defer { listener.stop() }
+        let attachment = BridgeAttachment(
+            shimPath: try #require(shimPath), socketPath: socketPath, token: "t", role: .workspace
+        )
+        let configPath = try BridgeRegistration.writeClaudeConfig(
+            attachment, sessionID: .new(), directory: try makeTestStore("shim-withdraw").path + ".d"
+        )
+        let process = try launch([BridgeProtocol.configurationVariable: configPath])
+        defer { process.terminate() }
+        let call = #"{"jsonrpc":"2.0","id":1,"method":"ping"}"#
+        let withdrawal = #"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#
+        var lines = received.makeAsyncIterator()
+        if beforeTheCallLeaves {
+            process.writeLine(call + "\n" + withdrawal)
+            #expect(await lines.next() == call)
+        } else {
+            process.writeLine(call)
+            #expect(await lines.next() == call)
+            process.writeLine(withdrawal)
+        }
+        #expect(await lines.next() == withdrawal)
+    }
+
     /// The Sparkle case, from the shim's side: the bundle was replaced underneath a running Bloom,
     /// the CLI launched the new binary, and the app on the socket does not speak its protocol. The
     /// requirement is a sentence and an exit, never a hang, because a tool call that never answers

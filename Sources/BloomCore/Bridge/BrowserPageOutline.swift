@@ -66,10 +66,13 @@ public struct BrowserPageOutline: Sendable, Equatable {
     public var elements: [Element]
     /// How many the page had, which is more than `elements` when the limit cut it.
     public var total: Int
+    /// The first reference number the snapshot did not use, for `BrowserRefLedger` to take back.
+    public var nextRef: Int?
 
-    public init(elements: [Element], total: Int) {
+    public init(elements: [Element], total: Int, nextRef: Int? = nil) {
         self.elements = elements
         self.total = total
+        self.nextRef = nextRef
     }
 
     /// The most elements one snapshot describes. A page with thousands of links is a page whose
@@ -79,7 +82,7 @@ public struct BrowserPageOutline: Sendable, Equatable {
     /// The longest a name or value may be.
     public static let nameLimit = 160
 
-    /// Reads the `{ rows, total }` the script answers with. Nil for anything else, which is a page
+    /// Reads the `{ rows, total, next }` the script answers with. Nil for anything else, which is a page
     /// that navigated away under the call.
     public static func read(_ value: Any?) -> BrowserPageOutline? {
         guard let object = value as? [String: Any], let rows = object["rows"] as? [String] else {
@@ -106,7 +109,11 @@ public struct BrowserPageOutline: Sendable, Equatable {
                 )
             )
         }
-        return BrowserPageOutline(elements: elements, total: max(total, elements.count))
+        return BrowserPageOutline(
+            elements: elements,
+            total: max(total, elements.count),
+            nextRef: (object["next"] as? NSNumber)?.intValue
+        )
     }
 
     /// The outline as the model reads it, before it goes into its untrusted envelope.

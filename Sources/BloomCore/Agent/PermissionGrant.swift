@@ -78,7 +78,10 @@ public struct PermissionGrant: Identifiable, Sendable, Hashable, Codable {
     ) -> [PermissionGrant] {
         guard case .allow(.project) = decision else { return [] }
 
-        return ask.rules.map { granting($0, repoID: repoID, for: ask.subject) }
+        // Kept and shown in Settings for as long as the rule lasts, which is no place for what a
+        // batch typed into a field.
+        let reason = BrowserBatchPermission.outline(toolName: ask.toolName, input: ask.input) ?? ask.subject
+        return ask.rules.map { granting($0, repoID: repoID, for: reason) }
     }
 }
 

@@ -52,6 +52,7 @@ extension BridgeShim {
                 throw ReconnectFailure(welcome.problem ?? "Bloom refused the bridge connection.")
             }
             connection.writeLine(line)
+            input.sent(id, on: connection)
             guard let reply = await replies.next() else {
                 throw ReconnectFailure("Bloom disconnected before answering. The call was not retried.")
             }
@@ -74,6 +75,10 @@ extension BridgeShim {
         private struct State {
             var stopped = false
             var connection: UnixSocketConnection?
+            /// The call Bloom has been handed and has not answered.
+            var pending: JSONValue?
+            /// Withdrawn calls, each with the line that said so.
+            var withdrawn: [JSONValue: String] = [:]
         }
 
         private let state = Mutex(State())
@@ -95,7 +100,10 @@ extension BridgeShim {
                     stop()
                     return
                 }
-                for line in buffer.take(data) { continuation.yield(line) }
+                for line in buffer.take(data) {
+                    if let id = BridgeCall.withdrawn(by: line) { withdraw(id, saying: line) }
+                    continuation.yield(line)
+                }
             }
             if isStopped { FileHandle.standardInput.readabilityHandler = nil }
         }
@@ -108,10 +116,29 @@ extension BridgeShim {
             if stopped { connection.close() }
         }
 
+        /// Calls are sent one at a time, each on a connection of its own, so a withdrawal has to
+        /// be passed on while its call is out, and never before the hello has been answered.
+        private func withdraw(_ id: JSONValue, saying line: String) {
+            let connection = state.withLock { state -> UnixSocketConnection? in
+                state.withdrawn[id] = line
+                return state.pending == id ? state.connection : nil
+            }
+            connection?.writeLine(line)
+        }
+
+        func sent(_ id: JSONValue, on connection: UnixSocketConnection) {
+            let withdrawal = state.withLock { state -> String? in
+                state.pending = id
+                return state.withdrawn[id]
+            }
+            if let withdrawal { connection.writeLine(withdrawal) }
+        }
+
         func disconnect() {
             let connection = state.withLock { state in
                 let connection = state.connection
                 state.connection = nil
+                state.pending = nil
                 return connection
             }
             connection?.close()

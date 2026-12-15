@@ -22,6 +22,10 @@ public final class UnixSocketConnection: Sendable {
     /// underneath a writer.
     private let closed = Mutex(false)
 
+    /// The requests the far end has withdrawn. Noted as the line arrives, because whoever reads
+    /// `lines` is busy answering the very request being withdrawn.
+    private let withdrawn = Mutex<Set<JSONValue>>([])
+
     /// Lines from the far end, ending when it closes. Unbounded, because every line is a request
     /// or a reply and dropping one strands whoever is waiting for it.
     public let lines: AsyncStream<String>
@@ -104,7 +108,19 @@ public final class UnixSocketConnection: Sendable {
     }
 
     private func deliver(_ data: Data) {
-        for line in buffer.take(data) { continuation.yield(line) }
+        for line in buffer.take(data) {
+            if let request = BridgeCall.withdrawn(by: line) {
+                withdrawn.withLock { _ = $0.insert(request) }
+            }
+            continuation.yield(line)
+        }
+    }
+
+    /// Whether the far end is still there and has not withdrawn this request.
+    func isWaiting(for request: JSONValue?) -> Bool {
+        guard !closed.withLock({ $0 }) else { return false }
+        guard let request else { return true }
+        return withdrawn.withLock { !$0.contains(request) }
     }
 
     /// Writes one line, newline appended. Silently does nothing once the connection is closed,

@@ -226,6 +226,10 @@ public struct PermissionAsk: Sendable, Hashable, Identifiable {
     /// no button rather than a guess.
     public var allowSuggestion: PermissionSuggestion? {
         let allows = suggestions.filter(\.isAllowRules)
+        // The one ask whose rule Bloom writes, and it writes a narrower one than it was offered.
+        if BrowserBatchPermission.isBatch(toolName) {
+            return allows.isEmpty ? nil : BrowserBatchPermission.suggestion(for: self)
+        }
         if allows.count == 1 { return allows[0] }
         let ownTool = allows.filter { suggestion in
             suggestion.rules.allSatisfy { $0.toolName == toolName }
@@ -276,7 +280,8 @@ public struct PermissionAsk: Sendable, Hashable, Identifiable {
     /// handle. The transcript row above this panel reads the same type, so the two cannot go on
     /// disagreeing about what the call is about.
     public var subject: String {
-        ToolLiteral.of(name: toolName, input: input) ?? blockedPath ?? summary
+        BrowserBatchPermission.subject(toolName: toolName, input: input)
+            ?? ToolLiteral.of(name: toolName, input: input) ?? blockedPath ?? summary
     }
 
     /// Whether `subject` is something a machine will run rather than a sentence about it.
@@ -289,7 +294,8 @@ public struct PermissionAsk: Sendable, Hashable, Identifiable {
     /// A blocked path is code. It is a path, and it is the one string in the panel the reader is
     /// most likely to want to compare character by character with a directory they know.
     public var subjectIsCode: Bool {
-        ToolLiteral.isCode(name: toolName, input: input) || blockedPath != nil
+        BrowserBatchPermission.subject(toolName: toolName, input: input) != nil
+            || ToolLiteral.isCode(name: toolName, input: input) || blockedPath != nil
     }
 
     // MARK: Decoding
@@ -486,11 +492,14 @@ public enum PermissionAnswer {
             // scopes send the CLI's own suggestion aimed at the session, and nothing else: see
             // `PermissionDestination` for why `localSettings` is never sent, and
             // `PermissionGrantIndex` for where project scope actually lives.
-            if scope != .once, let suggestion = ask.allowSuggestion {
+            // A batch is answered for itself alone, whatever was granted: its rules are Bloom's
+            // words rather than the CLI's, so they stay in Bloom. See `BrowserBatchPermission`.
+            let isRemembered = scope != .once && !BrowserBatchPermission.isBatch(ask.toolName)
+            if isRemembered, let suggestion = ask.allowSuggestion {
                 response["updatedPermissions"] = .array([suggestion.aimed(at: .session).raw])
             }
             // What the decision was, for the CLI's own telemetry. Its enum, not Bloom's.
-            response["decision"] = .string(scope == .once ? "user_temporary" : "user_permanent")
+            response["decision"] = .string(isRemembered ? "user_permanent" : "user_temporary")
 
         case .deny(let message, let endsTurn):
             response["behavior"] = .string("deny")

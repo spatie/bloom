@@ -193,6 +193,7 @@ places: the listing, the dispatch and the gate.
 | `browser_wait` | Wait for the page to load, an element, some text or an address | ✓ | |
 | `browser_console` | What the page has logged and thrown since Bloom started listening, wrapped as untrusted content | ✓ | |
 | `browser_network` | What the page has fetched, from the browser's Resource Timing record | ✓ | |
+| `browser_batch` | Run several of these in one call, in order, written as agent-browser writes them | ✓ | |
 | `terminal_start` | Open a terminal tab and run a command visibly inside it | ✓ | |
 | `terminal_read` | Read recent rendered output from a terminal tab | ✓ | |
 | `terminal_write` | Type text into a live terminal, optionally followed by Enter | ✓ | |
@@ -663,6 +664,38 @@ reads it again. agent-browser itself could not be used, because it drives Chrome
 DevTools Protocol and this pane is a `WKWebView`, which speaks no such protocol and whose own
 inspector protocol is not open to an app. So each verb is a script of Bloom's own.
 
+**A reference belongs to one element and is never handed out again.** Numbers come from
+`BrowserRefLedger` in the app rather than from the page, so they carry on counting across
+snapshots, navigations and panes. An element keeps its reference for as long as it is on the page,
+one the page draws again is followed only when its role and name were unique and still are, and
+anything else is refused with a sentence saying which of those went wrong. A page that changes its
+view without loading another is still the same page, so a "Continue" button on the next step of a
+wizard is followed as though it were the last one, and the tool's description says so. They used to start again
+at `e1` with every snapshot, which a caller reading each outline could live with and a batch could
+not: it writes every reference down before the first one is used.
+
+**`browser_batch` is `agent-browser batch`, and agrees with it wherever it can.** The same
+`commands` and `bail`, carrying on past a failure by default, an unknown command or a wait that ran
+out counting as a failure of that command, and the answer marked as an error when anything failed
+(except one carrying a picture, where the first line counts the failures instead).
+It is a loop over the closure the single tools use, so it can do nothing they cannot. A click
+answers before the navigation it causes has begun, measured at about a millisecond, so after a
+click, a fill or a key Bloom watches for a tenth of a second for a load to start. Without that the
+next command ran in the page being left and reported success. It differs from agent-browser in
+these ways:
+
+- It asks once for the whole list, because the CLI asks before a call and not during one.
+  agent-browser holds back the one command and runs the rest. A refusal written for a single tool
+  in the CLI's own settings is not seen inside a batch.
+- It starts no further command once the agent has gone or has withdrawn the call, or, in a chat
+  drawn by Bloom, once its turn is stopped or a person has written to it. A command already running
+  finishes, and nothing more starts after forty five seconds.
+- A chat in a terminal has only the first two. Bloom sees neither an Escape nor a message typed
+  there, and not every CLI withdraws a call it interrupts, so there a batch can run on for as long
+  as those forty five seconds.
+- There is no `eval`, no waiting for a length of time, and a scroll is in screenfuls.
+- What was typed into a field is not repeated in the answer.
+
 **It cannot run script.** `evaluateJavaScript` with a caller's source would be the whole of
 browser automation in one call, and it is not here. The pane is the owner's own browser with his
 own session in it, so a script in that page reads what he can read and acts as he acts. And the
@@ -913,12 +946,12 @@ which tab the reader is looking at, and one click puts it back. The cost that is
 interruption, and it is answered in the tool's description rather than by a prompt: a person may be
 typing in the tab in front, so the tool says to ask before pulling them out of it.
 
-**The fourteen browser tools split, and the line between them is the chrome.** `pane_list` and
+**The fifteen browser tools split, and the line between them is the chrome.** `pane_list` and
 `browser_read` report the strip and the address bar: what is open, what it is called, where each
 browser is pointed, whether it is loading. Every fact of that is on the screen in front of the owner
 already, none of it is the contents of a page, and they have to be callable unattended because they
-are the first call of any turn that then does something useful. The other twelve are off the list, in
-two groups. `browser_reload`, `browser_go`, `browser_scroll`, `browser_click`, `browser_fill`,
+are the first call of any turn that then does something useful. The other thirteen are off the list, in
+two groups and a batch of them. `browser_reload`, `browser_go`, `browser_scroll`, `browser_click`, `browser_fill`,
 `browser_press` and `browser_wait` change what the person is looking at or act in it as them:
 a reload can lose what they had half typed into a form, a navigation is a request made from their
 browser with whatever they are logged into, and a scroll moves the page under somebody who is
@@ -926,6 +959,15 @@ reading it. `browser_screenshot`, `browser_text`, `browser_snapshot`, `browser_c
 `browser_network` carry the page itself into a model's context, which is to say off this machine, and a page he is signed into is his own data. Bloom cannot tell a
 dev server's front page from an administration screen, so it does not try: it asks, and the person
 who can tell answers.
+
+**Allowing a batch allows what is in it and nothing else.** The rule the CLI suggests for an MCP
+tool is the whole tool, so "Always allow" on two scrolls would have allowed every click in every
+batch after it. `BrowserBatchPermission` offers the rules of the single tools instead, and a batch
+made only of tools already allowed for the project is not asked about. The prompt shows every
+command, one a line. "For this session" is not offered, because the agent keeps those rules and
+cannot look inside a batch. Whatever is granted, the agent itself is only ever told yes once: Grok's
+own "always" would have covered every batch. Codex sends no rule with an MCP question, so there a
+batch is allowed once at a time, and its prompt shows the message Codex wrote rather than the list.
 
 `reveal` is on it, and it is the one entry whose argument runs the other way from the paragraph
 below. It is called by the owner's own client, so the owner IS sitting there, and asking would put

@@ -45,15 +45,18 @@ public struct BridgeTool: Sendable, Hashable {
 public struct BridgeToolResult: Sendable, Hashable {
     public let text: String
     public let isError: Bool
-    /// A picture, for the one tool that has one. Nil for every other result, which is why it is
-    /// defaulted rather than threaded through eighteen call sites that have nothing to say about
-    /// it.
-    public let image: BridgeToolImage?
+    /// The pictures, for `browser_screenshot` and a `browser_batch` with one in it. Empty for
+    /// every other result, which is why it is defaulted rather than threaded through eighteen call
+    /// sites that have nothing to say about it.
+    public let images: [BridgeToolImage]
 
-    public init(text: String, isError: Bool = false, image: BridgeToolImage? = nil) {
+    /// The picture of a result that has one.
+    public var image: BridgeToolImage? { images.first }
+
+    public init(text: String, isError: Bool = false, images: [BridgeToolImage] = []) {
         self.text = text
         self.isError = isError
-        self.image = image
+        self.images = images
     }
 
     /// An image, and the sentence that says what it is of.
@@ -62,7 +65,7 @@ public struct BridgeToolResult: Sendable, Hashable {
     /// conversation what it is looking at, and the one fact it cannot see in the picture is which
     /// pane and which address it came from.
     public static func picture(_ image: BridgeToolImage, saying text: String) -> BridgeToolResult {
-        BridgeToolResult(text: text, isError: false, image: image)
+        BridgeToolResult(text: text, isError: false, images: [image])
     }
 
     public static func failure(_ text: String) -> BridgeToolResult {
@@ -90,8 +93,8 @@ public struct BridgeToolResult: Sendable, Hashable {
     /// is what the protocol says and because the two CLIs render a block and would render a
     /// hundred kilobytes of base64 in a sentence as a hundred kilobytes of base64 in a sentence.
     public var content: JSONValue {
-        var blocks: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]
-        if let image { blocks.append(image.content) }
+        let words = JSONValue.object(["type": .string("text"), "text": .string(text)])
+        let blocks = [words] + images.map(\.content)
         return .object([
             "content": .array(blocks),
             "isError": .bool(isError),
@@ -101,7 +104,7 @@ public struct BridgeToolResult: Sendable, Hashable {
 
 /// A picture a tool answers with.
 ///
-/// It exists for `browser_screenshot` and is written to be the only way an image reaches the wire,
+/// It exists for the browser tools and is written to be the only way an image reaches the wire,
 /// so the size ceiling below is enforced in one place rather than remembered in each.
 public struct BridgeToolImage: Sendable, Hashable {
     public let data: Data

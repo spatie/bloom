@@ -23,10 +23,14 @@ public enum BrowserAgentScript {
     /// document is replaced, which is exactly when every reference ought to stop meaning anything.
     public static let worldName = "bloom-agent"
 
-    /// Shared by every script below: where the references live, and how an element is named in
-    /// an answer. A function declaration rather than a global, so each call is self-contained.
+    /// Shared by the scripts below: where the references live, and how a value is cut to length.
+    ///
+    /// `refs` is the element each reference names, with the role and name it was listed under.
+    /// `ids` is the way back, so an element a second snapshot meets again keeps its reference.
+    /// `retired` is the references whose element had gone by the time of a later snapshot.
     private static let prelude = """
-        const bloom = globalThis.__bloomAgent || (globalThis.__bloomAgent = { refs: new Map(), next: 1 });
+        const bloom = globalThis.__bloomAgent
+          || (globalThis.__bloomAgent = { refs: new Map(), ids: new WeakMap(), retired: new Set() });
         const clip = (value, limit) => String(value == null ? "" : value).replace(/\\s+/g, " ").trim().slice(0, limit);
         const visible = (element) => {
           if (!element.isConnected) { return false; }
@@ -37,17 +41,12 @@ public enum BrowserAgentScript {
         };
         """
 
-    /// An outline of what can be read and acted on, with a reference for each element.
+    /// Every visible element worth a line of an outline, each with what the line would say.
     ///
-    /// Arguments: `limit`, the most elements to describe; `chars`, the longest a name may be.
-    /// Answers `{ rows, total }`, where `rows` is six strings per element: reference, role, name,
-    /// value, detail and flags. What those mean is `BrowserPageOutline`.
-    ///
-    /// A password field reports how long its value is and never the value, because a snapshot is
-    /// carried into a model's context and a page the owner is signed into can be holding his.
-    public static let snapshot = prelude + """
-        bloom.refs = new Map();
-        bloom.next = 1;
+    /// Arguments: `chars`, the longest a name may be. Apart from the snapshot that prints it, it
+    /// is what finds an element again after a page has drawn it a second time, and the two have to
+    /// agree about what an element is called.
+    private static let listing = """
         const interactiveRoles = new Set(["button", "link", "checkbox", "radio", "switch", "tab",
           "menuitem", "menuitemcheckbox", "menuitemradio", "option", "combobox", "textbox",
           "searchbox", "slider", "spinbutton", "treeitem"]);
@@ -130,28 +129,79 @@ public enum BrowserAgentScript {
           }
           return [kind, clip(name, chars), clip(value, chars), detail, flags.join(",")];
         };
-
-        const rows = [];
-        let total = 0;
-        const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
-        for (let node = walker.currentNode; node; node = walker.nextNode()) {
-          const described = describe(node);
-          if (!described || !visible(node)) { continue; }
-          total += 1;
-          if (rows.length >= limit * 6) { continue; }
-          const ref = bloom.next;
-          bloom.next += 1;
-          bloom.refs.set(ref, node);
-          rows.push(String(ref), ...described);
-        }
-        return { rows: rows, total: total };
+        const listed = () => {
+          const found = [];
+          const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
+          for (let node = walker.currentNode; node; node = walker.nextNode()) {
+            const described = describe(node);
+            if (described && visible(node)) { found.push({ element: node, role: described[0], name: described[1], described: described }); }
+          }
+          return found;
+        };
         """
 
-    /// Answers the element a reference names, or a word saying why there is none.
+    /// An outline of what can be read and acted on, with a reference for each element.
+    ///
+    /// Arguments: `limit`, the most elements to describe; `chars`, the longest a name may be;
+    /// `first`, the first number this snapshot may give out, which is `BrowserRefLedger`'s.
+    /// Answers `{ rows, total, next }`, where `rows` is six strings per element: reference, role,
+    /// name, value, detail and flags. What those mean is `BrowserPageOutline`. `next` is the first
+    /// number it did not need.
+    ///
+    /// A password field reports how long its value is and never the value, because a snapshot is
+    /// carried into a model's context and a page the owner is signed into can be holding his.
+    public static let snapshot = prelude + listing + """
+        const found = listed();
+        const keyOf = (item) => item.role + "\\n" + item.name;
+        const counts = new Map();
+        for (const item of found) { counts.set(keyOf(item), (counts.get(keyOf(item)) || 0) + 1); }
+        for (const [ref, entry] of bloom.refs) {
+          if (!entry.element.isConnected) { bloom.refs.delete(ref); bloom.retired.add(ref); }
+        }
+        const rows = [];
+        let next = first;
+        for (const item of found.slice(0, limit)) {
+          let ref = bloom.ids.get(item.element);
+          if (!ref) {
+            ref = next;
+            next += 1;
+            bloom.ids.set(item.element, ref);
+          }
+          bloom.refs.set(ref, { element: item.element, role: item.role, name: item.name, unique: counts.get(keyOf(item)) === 1 });
+          rows.push(String(ref), ...item.described);
+        }
+        return { rows: rows, total: found.length, next: next };
+        """
+
+    /// Finds the element a reference names, or a word saying why there is none.
+    ///
+    /// Arguments: `ref`; `issued`, whether any snapshot could have given that number out.
+    ///
+    /// **An element the page drew again is found by its role and name, which is agent-browser's
+    /// rule and its limits with it.** A framework that replaces a button on every render would
+    /// otherwise break every reference after the first click. It is followed only when the name
+    /// was the only one of its kind in the snapshot and is the only one now, so what is acted on
+    /// is what the outline said. Two candidates is a guess, and a guess is refused.
     private static let lookup = """
-        const element = bloom.refs.get(ref);
-        if (!element) { return ["missing"]; }
-        if (!element.isConnected) { return ["detached"]; }
+        const resolve = () => {
+          const entry = bloom.refs.get(ref);
+          if (!entry) { return [null, bloom.retired.has(ref) ? "retired" : (issued ? "unloaded" : "unknown")]; }
+          if (entry.element.isConnected) { return [entry.element, ""]; }
+          const matches = entry.name
+            ? listed().filter((item) => item.role === entry.role && item.name === entry.name)
+            : [];
+          if (!matches.length) { return [null, "gone"]; }
+          if (!entry.unique || matches.length > 1) { return [null, "ambiguous"]; }
+          entry.element = matches[0].element;
+          if (!bloom.ids.has(entry.element)) { bloom.ids.set(entry.element, ref); }
+          return [entry.element, ""];
+        };
+        """
+
+    /// What the scripts that always act on a referenced element open with.
+    private static let target = prelude + listing + lookup + """
+        const [element, trouble] = resolve();
+        if (!element) { return [trouble]; }
         """
 
     /// A click, as the events a mouse would produce, ending in the element's own `click()` so a
@@ -160,7 +210,7 @@ public enum BrowserAgentScript {
     /// Arguments: `ref`. Answers `["clicked", covering]`, where `covering` names an element lying
     /// over the middle of the target when there is one: a click a modal would have intercepted
     /// for a person is a fact the model needs, even though these events go to the target itself.
-    public static let click = prelude + lookup + """
+    public static let click = target + """
         if (element.disabled) { return ["disabled"]; }
         element.scrollIntoView({ block: "center", inline: "center" });
         const rect = element.getBoundingClientRect();
@@ -192,7 +242,7 @@ public enum BrowserAgentScript {
     /// follows finds nothing different and the form's state never hears about it. The setter from
     /// `HTMLInputElement.prototype` in this world skips that record, which is the difference that
     /// makes a controlled input take the text.
-    public static let fill = prelude + lookup + """
+    public static let fill = target + """
         if (element.disabled) { return ["disabled"]; }
         element.scrollIntoView({ block: "center" });
         if (typeof element.focus === "function") { element.focus({ preventScroll: true }); }
@@ -237,12 +287,11 @@ public enum BrowserAgentScript {
     /// done here by hand, and only when the page did not cancel the event: Enter submits the
     /// enclosing form or activates a button or link, Tab moves focus, and a character or Backspace
     /// edits a text field.
-    public static let press = prelude + """
+    public static let press = prelude + listing + lookup + """
         let target = document.activeElement || document.body;
         if (ref > 0) {
-          const element = bloom.refs.get(ref);
-          if (!element) { return ["missing", ""]; }
-          if (!element.isConnected) { return ["detached", ""]; }
+          const [element, trouble] = resolve();
+          if (!element) { return [trouble, ""]; }
           if (typeof element.focus === "function") { element.focus({ preventScroll: false }); }
           target = element;
         }

@@ -215,6 +215,7 @@ extension AppModel {
         let current = report(tab, number: chosen.number, name: chosen.name)
         let arrivals = session.protectedPageArrivals
         let answer = await perform(command, on: session, tab: tab, report: current)
+        if command.mayNavigate { await session.noticeNavigation() }
         // And again after, because every read awaits WebKit and the tab can move to one of
         // 1Password's pages while it does. What was read then is dropped rather than handed over.
         if let refusal = BrowserPasswordManager.agentRefusal(
@@ -264,7 +265,7 @@ extension AppModel {
             // Before the picture, because the picture is Bloom's error card and a card is a
             // rectangle with a triangle on it as far as a model is concerned.
             if let trouble = report.trouble {
-                return .told(
+                return .unmet(
                     trouble + " There is nothing of the page to photograph. browser_read carries "
                         + "the same fact, and browser_reload tries again."
                 )
@@ -300,7 +301,7 @@ extension AppModel {
             // Same reason as the picture above, and worse here: the failed pane answers with the
             // empty string, which reads as a page that loaded and said nothing.
             if let trouble = report.trouble {
-                return .told(
+                return .unmet(
                     trouble + " There is no page text to read. browser_read carries the same fact, "
                         + "and browser_reload tries again."
                 )
@@ -330,7 +331,7 @@ extension AppModel {
     ) async -> BrowserPaneAnswer {
         // Nothing to outline, click or read in a pane showing Bloom's own error card.
         if command.readsPage, let trouble = report.trouble {
-            return .told(trouble + " browser_reload tries again.")
+            return .unmet(trouble + " browser_reload tries again.")
         }
         do {
             switch command {

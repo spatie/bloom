@@ -51,7 +51,7 @@ import Foundation
 ///
 /// ## The browser pane, which is where the line got its sharpest test
 ///
-/// Fourteen tools reach a browser pane the owner has open, and two of them are on the list. The
+/// Fifteen tools reach a browser pane the owner has open, and two of them are on the list. The
 /// question is not how destructive each one is, it is what a page in that pane actually is: his
 /// own application, logged in as him, with a live session. Anything that reads it out or acts
 /// inside it is doing so as him.
@@ -78,6 +78,9 @@ import Foundation
 /// way `browser_text` does, and a console or a request list can hold a token as easily as a page
 /// can. Each prompt names a reference or a key rather than a script, which is what makes it a
 /// question a person can answer.
+///
+/// `browser_batch` is off it because it is a list of those, and what "Always allow" means on one
+/// is `BrowserBatchPermission`.
 ///
 /// **There is no tool here that runs arbitrary script in the page, and that is a decision rather
 /// than an omission.** The argument is at the head of `BrowserPaneCommand`, and the part that
