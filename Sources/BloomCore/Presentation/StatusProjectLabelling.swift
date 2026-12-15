@@ -15,14 +15,18 @@ import Foundation
 ///   is, which is what happens in the project view too once it is scrolled.
 /// * **No project** has nothing to say.
 ///
-/// A project counts whatever it is drawing: a worktree still being cut belongs to a project and
-/// to the pane, even though it has no `Workspace` to sort yet.
+/// A project counts whatever the pane holds: a section folded away still has its rows, and a
+/// worktree still being cut belongs to a project even though it has no `Workspace` to sort yet.
 public enum StatusProjectLabelling: Equatable, Sendable {
     case none
     /// Every row is from this one project, so it is named once, above the list.
     case scope(RepoID)
     /// More than one project is in the list, so each row names its own.
     case perRow
+
+    public static func of(listing: SidebarStatusListing, pending: [PendingWorkspace]) -> Self {
+        of(listing.sections.flatMap(\.workspaces).map(\.repoID) + pending.map(\.repoID))
+    }
 
     public static func of(_ projects: some Sequence<RepoID>) -> Self {
         var only: RepoID?

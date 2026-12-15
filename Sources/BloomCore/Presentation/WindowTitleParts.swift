@@ -16,9 +16,14 @@ public struct WindowTitleParts: Equatable, Sendable {
         self.folder = folder
     }
 
-    private var projectSuffix: String? {
+    /// The project, when it says something the name does not: not empty, and not the name again.
+    public var distinctProject: String? {
         guard let project, !project.isEmpty, project != name else { return nil }
-        return Self.separator + project
+        return project
+    }
+
+    private var projectSuffix: String? {
+        distinctProject.map { Self.separator + $0 }
     }
 
     /// The window's own title: the name, then the project when it adds something.

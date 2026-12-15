@@ -16,6 +16,14 @@ struct WindowTitlePartsTests {
         #expect(parts.drawn(from: "Bloom") == "Bloom")
     }
 
+    @Test("The title bar's project line is the project only when it adds something")
+    func theProjectLineNeedsADistinctProject() {
+        #expect(WindowTitleParts(name: "oresund-strait", project: "bloom").distinctProject == "bloom")
+        #expect(WindowTitleParts(name: "bloom", project: "bloom").distinctProject == nil)
+        #expect(WindowTitleParts(name: "bloom", project: "").distinctProject == nil)
+        #expect(WindowTitleParts(name: "bloom").distinctProject == nil)
+    }
+
     @Test("The title bar draws the name without the project")
     func drawsTheNameAlone() {
         let parts = WindowTitleParts(name: "oresund-strait", project: "bloom")

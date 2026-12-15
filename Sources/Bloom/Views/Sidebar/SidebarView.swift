@@ -781,9 +781,7 @@ struct SidebarView: View {
             statusArrangement = listing.sections.flatMap { section in
                 section.workspaces.map { section.group.rawValue + ":" + $0.id.rawValue }
             }
-            let labelling = StatusProjectLabelling.of(
-                listing.sections.flatMap(\.workspaces).map(\.repoID) + app.pendingWorkspaces.map(\.repoID)
-            )
+            let labelling = StatusProjectLabelling.of(listing: listing, pending: app.pendingWorkspaces)
             statusLabelling = labelling
             return SidebarStatusRows.rows(
                 listing: listing,

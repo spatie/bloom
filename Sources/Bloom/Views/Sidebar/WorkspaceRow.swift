@@ -103,34 +103,41 @@ struct WorkspaceRow: View {
         Label {
             HStack(spacing: Metrics.spacing) {
                 if isRenaming {
-                    TextField("Workspace name", text: $draft)
-                        .textFieldStyle(.plain)
-                        // Said rather than inherited, and that is the whole fix. A selected row
-                        // hands its contents `Palette.textInverted`, which is white, because the
-                        // row behind them is the accent fill. An editing field is not on that
-                        // fill: it paints its own light editing background while it has focus, so
-                        // the name being typed came out white on white and the row looked empty.
-                        // The field's own ink is `labelColor`, which is right against that
-                        // background in both appearances and owes nothing to what is behind it.
-                        .foregroundStyle(Palette.textPrimary)
-                        .focused($fieldFocused)
-                        .onSubmit { end(.submitted) }
-                        .onExitCommand { end(.escaped) }
-                        // Clicking away commits, which is what Finder, Xcode and Mail do and what
-                        // this field did not: it stayed open on the row holding uncommitted text
-                        // for as long as the window was left alone. Guarded on having had the
-                        // focus, so the false this starts at is not read as having lost it.
-                        .onChange(of: fieldFocused) { had, has in
-                            guard had, !has else { return }
-                            end(.focusLost)
+                    // The project line stays while the name is edited, so the row keeps its height and the
+                    // field does not jump to the middle of it.
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let projectLabel {
+                            SidebarProjectLabel(name: projectLabel, isEmphasized: isEmphasized)
                         }
-                        .task {
-                            draft = workspace.name
-                            hasEnded = false
-                            // A beat, so the field exists before focus moves to it.
-                            try? await Task.sleep(for: .milliseconds(30))
-                            fieldFocused = true
-                        }
+                        TextField("Workspace name", text: $draft)
+                            .textFieldStyle(.plain)
+                            // Said rather than inherited, and that is the whole fix. A selected row
+                            // hands its contents `Palette.textInverted`, which is white, because the
+                            // row behind them is the accent fill. An editing field is not on that
+                            // fill: it paints its own light editing background while it has focus, so
+                            // the name being typed came out white on white and the row looked empty.
+                            // The field's own ink is `labelColor`, which is right against that
+                            // background in both appearances and owes nothing to what is behind it.
+                            .foregroundStyle(Palette.textPrimary)
+                            .focused($fieldFocused)
+                            .onSubmit { end(.submitted) }
+                            .onExitCommand { end(.escaped) }
+                            // Clicking away commits, which is what Finder, Xcode and Mail do and what
+                            // this field did not: it stayed open on the row holding uncommitted text
+                            // for as long as the window was left alone. Guarded on having had the
+                            // focus, so the false this starts at is not read as having lost it.
+                            .onChange(of: fieldFocused) { had, has in
+                                guard had, !has else { return }
+                                end(.focusLost)
+                            }
+                            .task {
+                                draft = workspace.name
+                                hasEnded = false
+                                // A beat, so the field exists before focus moves to it.
+                                try? await Task.sleep(for: .milliseconds(30))
+                                fieldFocused = true
+                            }
+                    }
                 } else {
                     titleBlock
 

@@ -168,7 +168,7 @@ struct WindowTitleControl: View {
     /// on it renames nothing and typing never touches it.
     private func titled(_ workspace: Workspace, @ViewBuilder _ name: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let project = app.repo(for: workspace)?.name {
+            if let project = WindowTitleParts(name: workspace.name, project: app.repo(for: workspace)?.name).distinctProject {
                 Text(project)
                     .font(Typo.micro)
                     .foregroundStyle(Palette.textTertiary)
