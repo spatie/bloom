@@ -36,11 +36,12 @@ struct WorkspaceRow: View {
     var isRunning: Bool
     var isAwaitingPermission = false
     var isStarting = false
-    /// The project this row belongs to, drawn as a tile at the trailing edge, and only in the
-    /// status view: there the rows of six projects are interleaved by what each agent is doing, so
-    /// nothing else on the row says where the work lives. Nil in the project view, where the header
-    /// above the row already says it and a tile on every row would repeat it a dozen times.
-    var trailingRepo: Repo?
+    /// The project's name, drawn in small type above the workspace's own, and only when the status
+    /// view is drawing several projects: there the rows of each are interleaved by what every
+    /// agent is doing, so nothing else on the row says where the work lives. Nil in the project
+    /// view, where the header above the row already says it, and in a status view of one project,
+    /// which names it once instead. See `StatusProjectLabelling`.
+    var projectLabel: String?
     /// How many subagents the running turn has, and whether their rows are open.
     ///
     /// The count is on the row rather than the rows being always drawn: a fan-out of six puts six
@@ -132,18 +133,7 @@ struct WorkspaceRow: View {
                             fieldFocused = true
                         }
                 } else {
-                    WorkspaceNameText(workspace, isUnread: workspace.unread)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    // Right after the name, which is where Finder puts a tag on a file. Drawn only
-                    // when there is one, so an unmarked pane looks exactly as it did. It carries
-                    // its own accessibility label here, unlike on Home, because this row exposes
-                    // its children rather than merging them into one sentence.
-                    WorkspaceColourDot(
-                        hex: workspace.colour,
-                        accessibilityName: workspace.colourDescription
-                    )
+                    titleBlock
 
                     Spacer(minLength: Metrics.spacingSmall)
 
@@ -208,18 +198,6 @@ struct WorkspaceRow: View {
                         )
                         .opacity(controlsShown ? 0 : 1)
                     }
-
-                    if let trailingRepo {
-                        RepoIcon(repo: trailingRepo, size: Metrics.repoIconSmall)
-                            // Boxed to the archive button's width and centred in it, so the tile
-                            // stands in the same column as the control that replaces it under the
-                            // pointer. Drawn at its own 13 points inside a 20 point box, the tile
-                            // sat three points inboard of the archive box below it, which is the
-                            // near miss the owner photographed.
-                            .frame(width: SidebarMetrics.rowButton)
-                            .opacity(controlsShown ? 0 : 1)
-                            .accessibilityHidden(true)
-                    }
                 }
             }
             .modifier(SidebarRowTrailingControl(isShown: controlsShown) { archiveButton })
@@ -262,6 +240,36 @@ struct WorkspaceRow: View {
         .onChange(of: isRenaming) { was, now in
             guard was, !now else { return }
             end(.dismissed)
+        }
+    }
+
+    // MARK: - Title
+
+    /// The workspace's name, with its project above it when the row has to say one.
+    ///
+    /// The colour tag stays on the name's own line, right after it where Finder puts a tag on a
+    /// file. Drawn only when there is one, so an unmarked pane looks exactly as it did. It carries
+    /// its own accessibility label here, unlike on Home, because this row exposes its children
+    /// rather than merging them into one sentence.
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let projectLabel {
+                Text(projectLabel)
+                    .font(Typo.micro)
+                    .foregroundStyle(isEmphasized ? Palette.textInverted : Palette.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityHidden(true)
+            }
+            HStack(spacing: Metrics.spacing) {
+                WorkspaceNameText(workspace, isUnread: workspace.unread)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                WorkspaceColourDot(
+                    hex: workspace.colour,
+                    accessibilityName: workspace.colourDescription
+                )
+            }
         }
     }
 

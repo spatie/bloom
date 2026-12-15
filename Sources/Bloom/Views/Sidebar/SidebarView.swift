@@ -96,6 +96,9 @@ struct SidebarView: View {
     /// being removed and reinserted, with nothing to animate it. This changes when, and only when,
     /// a row moves, so a status update that moves nothing puts the list into no transaction.
     @State private var statusArrangement: [String] = []
+    /// How the status view is naming projects right now. Written with the rows it describes, so a
+    /// row never draws a label the run it sits in does not expect.
+    @State private var statusLabelling = StatusProjectLabelling.none
     /// The selected workspace that stays in Ready to read until it is left. See
     /// `SidebarReadingHold`.
     @State private var readingHold: WorkspaceID?
@@ -544,6 +547,10 @@ struct SidebarView: View {
             )
             .selectionDisabled()
             .moveDisabled(true)
+        case .statusScope(let repoID):
+            SidebarStatusScopeRow(repo: app.repos.first { $0.id == repoID })
+                .selectionDisabled()
+                .moveDisabled(true)
         case .workspace(let workspace, let projectName):
             workspaceRow(workspace, projectName: projectName)
         case .crew(let member, let workspaceID, _):
@@ -769,9 +776,14 @@ struct SidebarView: View {
             statusArrangement = listing.sections.flatMap { section in
                 section.workspaces.map { section.group.rawValue + ":" + $0.id.rawValue }
             }
+            let labelling = StatusProjectLabelling.of(
+                listing.sections.flatMap(\.workspaces).map(\.repoID) + app.pendingWorkspaces.map(\.repoID)
+            )
+            statusLabelling = labelling
             return SidebarStatusRows.rows(
                 listing: listing,
                 projectName: { names[$0] ?? "" },
+                labelling: labelling,
                 folded: foldedStatusGroups,
                 crew: app.crew(of:),
                 subagents: app.subagents(of:),
@@ -950,10 +962,9 @@ struct SidebarView: View {
             workspace: workspace,
             arrival: arrival,
             projectName: projectName,
-            // Only the status view, where no header above the row says which project this is.
-            trailingRepo: grouping == .status
-                ? app.repos.first { $0.id == workspace.repoID }
-                : nil,
+            // Only the status view of several projects, where no header above the row says which
+            // project this is. A single project is named once. See `StatusProjectLabelling`.
+            projectLabel: grouping == .status && statusLabelling == .perRow ? projectName : nil,
             isShowingSubagents: subagentDisclosure.shows(workspace.id),
             onToggleSubagents: { toggleSubagents(workspace.id) },
             showsDiffStats: showsDiffStats,

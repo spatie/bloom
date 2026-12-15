@@ -980,6 +980,11 @@ enum Snapshot {
                 AnyView(SidebarIndentGallery(app: model)),
                 Gallery.sidebarIndent.size
             ),
+            (
+                "status-project",
+                AnyView(StatusProjectGallery(app: model)),
+                Gallery.statusProject.size
+            ),
             // The four marks the busy indicator has to be told apart from, which is the page the
             // hue was chosen with. It belongs offscreen for the reason `status-column` does and
             // one more: it is about colour, and colour is the one thing a still can settle

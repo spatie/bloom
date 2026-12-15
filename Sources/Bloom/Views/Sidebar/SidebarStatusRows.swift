@@ -7,9 +7,9 @@ import BloomCore
 /// `SidebarPaneRow.rows` produces for the project view so that one `ForEach`, one selection and one
 /// set of animations serve both.
 ///
-/// There are no project headers in this shape, so a row says which project it belongs to itself:
-/// its tile is drawn at the trailing edge rather than its mark's column being the project's. See
-/// `WorkspaceRow.trailingRepo`.
+/// There are no project headers in this shape, so which project a row belongs to is said another
+/// way: by the row itself when there are several, by one line above the sections when there is
+/// one. See `StatusProjectLabelling` and `WorkspaceRow.projectLabel`.
 enum SidebarStatusRows {
     /// - Parameter folded: the sections the owner has folded away. Only `idle` can be one, and it
     ///   still draws its heading and its count, so a folded section is never a section that has
@@ -19,6 +19,7 @@ enum SidebarStatusRows {
     static func rows(
         listing: SidebarStatusListing,
         projectName: (RepoID) -> String,
+        labelling: StatusProjectLabelling = .none,
         folded: Set<SidebarStatusGroup>,
         crew: (WorkspaceID) -> [CrewRow] = { _ in [] },
         subagents: (WorkspaceID) -> [SubagentRow] = { _ in [] },
@@ -27,6 +28,8 @@ enum SidebarStatusRows {
     ) -> [SidebarPaneRow] {
         var rows: [SidebarPaneRow] = []
         var sections = listing.sections
+
+        if case .scope(let project) = labelling { rows.append(.statusScope(project)) }
 
         // A create that has not landed yet has no `Workspace` to sort, so it is put in the section
         // it will join the moment it does. Building the section when there is none is deliberate:
