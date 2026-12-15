@@ -17,6 +17,9 @@ struct SidebarOnHoldGap: NSViewRepresentable {
     /// Whether the last row is the heading rather than a workspace, which is the only row a held
     /// workspace's height can be read from.
     var isFolded: Bool
+    /// How tall a held row is, for the fold that happens before one has been drawn. Folded, the
+    /// last row is the heading, whose own height is not a held row's.
+    var foldedRowHeight: CGFloat
     var onChange: (SidebarOnHoldRoom) -> Void
 
     func makeNSView(context: Context) -> SidebarOnHoldGapView { SidebarOnHoldGapView() }
@@ -26,6 +29,7 @@ struct SidebarOnHoldGap: NSViewRepresentable {
         view.gap = gap
         view.isShown = isShown
         view.isFolded = isFolded
+        view.foldedRowHeight = foldedRowHeight
         view.onChange = onChange
         view.scheduleMeasure()
     }
@@ -55,6 +59,7 @@ final class SidebarOnHoldGapView: NSView {
     var gap: CGFloat = 0
     var isShown = false
     var isFolded = true
+    var foldedRowHeight: CGFloat = 0
     var onChange: ((SidebarOnHoldRoom) -> Void)?
 
     private var reported = SidebarOnHoldRoom()
@@ -116,9 +121,9 @@ final class SidebarOnHoldGapView: NSView {
         if table.frame.height > visible + Self.tolerance { bottomPadding = max(0, table.frame.height - last.maxY) }
         // The gap is inside the heading's row, so it is taken back out to get the content's own height.
         let content = last.maxY - gap + bottomPadding
-        // Folded, the heading's own height stands in until a workspace row has been seen: both
-        // come out at the list's row pitch.
-        let rowHeight = isFolded ? (reported.rowHeight > 0 ? reported.rowHeight : last.height - gap) : last.height
+        // Folded, the last row is the heading, so the height of a held row is the one every held
+        // row is given, until a measurement of a real one replaces it.
+        let rowHeight = isFolded ? (reported.rowHeight > 0 ? reported.rowHeight : foldedRowHeight) : last.height
         report(SidebarOnHoldRoom(free: visible - content, rowHeight: rowHeight))
     }
 

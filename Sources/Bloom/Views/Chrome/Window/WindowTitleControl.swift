@@ -145,22 +145,48 @@ struct WindowTitleControl: View {
     }
 
     private func label(_ workspace: Workspace) -> some View {
-        titleText
-            // The gesture's whole boundary: the text's own rectangle and nothing else.
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { begin(workspace) }
-            .contextMenu {
-                WorkspaceMenuItems(workspace: workspace, scope: .title) { _ in begin(workspace) }
-                    .environment(app)
+        titled(workspace) {
+            titleText
+                // The gesture's whole boundary: the text's own rectangle and nothing else.
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { begin(workspace) }
+                .contextMenu {
+                    WorkspaceMenuItems(workspace: workspace, scope: .title) { _ in begin(workspace) }
+                        .environment(app)
+                }
+                .help("Double-click to rename")
+                .accessibilityLabel("Workspace name")
+                .accessibilityValue(isBusy ? "\(workspace.name), running" : workspace.name)
+        }
+    }
+
+    /// The name, or the field it becomes, under a line that says which project the workspace is in.
+    ///
+    /// It is in the title bar for the reader the sidebar cannot help: with the pane folded, or
+    /// sorted by status with the project scrolled out of sight, this is the only place that says
+    /// where the work lives. The line is not part of the gesture or the field, so a double click
+    /// on it renames nothing and typing never touches it.
+    private func titled(_ workspace: Workspace, @ViewBuilder _ name: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let project = WindowTitleParts(name: workspace.name, project: app.repo(for: workspace)?.name).distinctProject {
+                Text(project)
+                    .font(Typo.micro)
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityLabel("Project \(project)")
             }
-            .help("Double-click to rename")
-            .accessibilityLabel("Workspace name")
-            .accessibilityValue(isBusy ? "\(workspace.name), running" : workspace.name)
+            name()
+        }
     }
 
     // MARK: - Renaming
 
     private func field(_ workspace: Workspace) -> some View {
+        titled(workspace) { nameField(workspace) }
+    }
+
+    private func nameField(_ workspace: Workspace) -> some View {
         ZStack(alignment: .leading) {
             // Sizes the field to its own text in the title's own font. That is what stops the name
             // moving when the label becomes a field, and it is what lets the field grow as you

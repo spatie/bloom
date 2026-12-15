@@ -36,11 +36,12 @@ struct WorkspaceRow: View {
     var isRunning: Bool
     var isAwaitingPermission = false
     var isStarting = false
-    /// The project this row belongs to, drawn as a tile at the trailing edge, and only in the
-    /// status view: there the rows of six projects are interleaved by what each agent is doing, so
-    /// nothing else on the row says where the work lives. Nil in the project view, where the header
-    /// above the row already says it and a tile on every row would repeat it a dozen times.
-    var trailingRepo: Repo?
+    /// The project's name, drawn in small type above the workspace's own, when no header above the
+    /// row says which project it is: the first row of each run of one project's rows in the status
+    /// view of several projects, and every row in On hold, which gathers all of them. Nil in the project view, where the header above the row
+    /// already says it, and in a status view of one project, which names it once instead. See
+    /// `StatusProjectLabelling`.
+    var projectLabel: String?
     /// How many subagents the running turn has, and whether their rows are open.
     ///
     /// The count is on the row rather than the rows being always drawn: a fan-out of six puts six
@@ -103,47 +104,43 @@ struct WorkspaceRow: View {
         Label {
             HStack(spacing: Metrics.spacing) {
                 if isRenaming {
-                    TextField("Workspace name", text: $draft)
-                        .textFieldStyle(.plain)
-                        // Said rather than inherited, and that is the whole fix. A selected row
-                        // hands its contents `Palette.textInverted`, which is white, because the
-                        // row behind them is the accent fill. An editing field is not on that
-                        // fill: it paints its own light editing background while it has focus, so
-                        // the name being typed came out white on white and the row looked empty.
-                        // The field's own ink is `labelColor`, which is right against that
-                        // background in both appearances and owes nothing to what is behind it.
-                        .foregroundStyle(Palette.textPrimary)
-                        .focused($fieldFocused)
-                        .onSubmit { end(.submitted) }
-                        .onExitCommand { end(.escaped) }
-                        // Clicking away commits, which is what Finder, Xcode and Mail do and what
-                        // this field did not: it stayed open on the row holding uncommitted text
-                        // for as long as the window was left alone. Guarded on having had the
-                        // focus, so the false this starts at is not read as having lost it.
-                        .onChange(of: fieldFocused) { had, has in
-                            guard had, !has else { return }
-                            end(.focusLost)
+                    // The project line stays while the name is edited, so the row keeps its height and the
+                    // field does not jump to the middle of it.
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let projectLabel {
+                            SidebarProjectLabel(name: projectLabel, isEmphasized: isEmphasized)
                         }
-                        .task {
-                            draft = workspace.name
-                            hasEnded = false
-                            // A beat, so the field exists before focus moves to it.
-                            try? await Task.sleep(for: .milliseconds(30))
-                            fieldFocused = true
-                        }
+                        TextField("Workspace name", text: $draft)
+                            .textFieldStyle(.plain)
+                            // Said rather than inherited, and that is the whole fix. A selected row
+                            // hands its contents `Palette.textInverted`, which is white, because the
+                            // row behind them is the accent fill. An editing field is not on that
+                            // fill: it paints its own light editing background while it has focus, so
+                            // the name being typed came out white on white and the row looked empty.
+                            // The field's own ink is `labelColor`, which is right against that
+                            // background in both appearances and owes nothing to what is behind it.
+                            .foregroundStyle(Palette.textPrimary)
+                            .focused($fieldFocused)
+                            .onSubmit { end(.submitted) }
+                            .onExitCommand { end(.escaped) }
+                            // Clicking away commits, which is what Finder, Xcode and Mail do and what
+                            // this field did not: it stayed open on the row holding uncommitted text
+                            // for as long as the window was left alone. Guarded on having had the
+                            // focus, so the false this starts at is not read as having lost it.
+                            .onChange(of: fieldFocused) { had, has in
+                                guard had, !has else { return }
+                                end(.focusLost)
+                            }
+                            .task {
+                                draft = workspace.name
+                                hasEnded = false
+                                // A beat, so the field exists before focus moves to it.
+                                try? await Task.sleep(for: .milliseconds(30))
+                                fieldFocused = true
+                            }
+                    }
                 } else {
-                    WorkspaceNameText(workspace, isUnread: workspace.unread)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    // Right after the name, which is where Finder puts a tag on a file. Drawn only
-                    // when there is one, so an unmarked pane looks exactly as it did. It carries
-                    // its own accessibility label here, unlike on Home, because this row exposes
-                    // its children rather than merging them into one sentence.
-                    WorkspaceColourDot(
-                        hex: workspace.colour,
-                        accessibilityName: workspace.colourDescription
-                    )
+                    titleBlock
 
                     Spacer(minLength: Metrics.spacingSmall)
 
@@ -186,7 +183,7 @@ struct WorkspaceRow: View {
                             // control still takes clicks: hovering a row put a "Show subagents"
                             // hit target nobody could see just inboard of the archive box, so
                             // reaching for the archive occasionally folded a fan-out instead. The
-                            // counts and the tile beside it need no such line, because a label
+                            // counts beside it need no such line, because a label
                             // takes nothing either way.
                             .allowsHitTesting(!controlsShown)
                     }
@@ -207,18 +204,6 @@ struct WorkspaceRow: View {
                             quiet: true
                         )
                         .opacity(controlsShown ? 0 : 1)
-                    }
-
-                    if let trailingRepo {
-                        RepoIcon(repo: trailingRepo, size: Metrics.repoIconSmall)
-                            // Boxed to the archive button's width and centred in it, so the tile
-                            // stands in the same column as the control that replaces it under the
-                            // pointer. Drawn at its own 13 points inside a 20 point box, the tile
-                            // sat three points inboard of the archive box below it, which is the
-                            // near miss the owner photographed.
-                            .frame(width: SidebarMetrics.rowButton)
-                            .opacity(controlsShown ? 0 : 1)
-                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -262,6 +247,31 @@ struct WorkspaceRow: View {
         .onChange(of: isRenaming) { was, now in
             guard was, !now else { return }
             end(.dismissed)
+        }
+    }
+
+    // MARK: - Title
+
+    /// The workspace's name, with its project above it when the row has to say one.
+    ///
+    /// The colour tag stays on the name's own line, right after it where Finder puts a tag on a
+    /// file. Drawn only when there is one, so an unmarked pane looks exactly as it did. It carries
+    /// its own accessibility label here, unlike on Home, because this row exposes its children
+    /// rather than merging them into one sentence.
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let projectLabel {
+                SidebarProjectLabel(name: projectLabel, isEmphasized: isEmphasized)
+            }
+            HStack(spacing: Metrics.spacing) {
+                WorkspaceNameText(workspace, isUnread: workspace.unread)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                WorkspaceColourDot(
+                    hex: workspace.colour,
+                    accessibilityName: workspace.colourDescription
+                )
+            }
         }
     }
 
