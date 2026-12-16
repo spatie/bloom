@@ -348,6 +348,16 @@ final class WorkspaceTabsStore {
         if recordingNavigation { onTabSelected?(model.workspace.id, tab, previous) }
     }
 
+    /// Writes down the tab in front so that something opened in the background stays behind it.
+    ///
+    /// The selection is otherwise resolved on every read, falling back to the active chat, so a
+    /// new chat or tool tab could take the front without anybody selecting it. `reveal` is not the
+    /// tool for this: it selects anything that is a tab of its own, which is every new tab.
+    func holdFront(in model: WorkspaceModel) {
+        guard let current = selectedTab(in: model) else { return }
+        if selected[model.workspace.id] != current { selected[model.workspace.id] = current }
+    }
+
     /// Next Tab and Previous Tab, which is the pointer-free way round the strip.
     ///
     /// The order is `entries(in:)`, which is what the strip draws and what a drag reorders, so

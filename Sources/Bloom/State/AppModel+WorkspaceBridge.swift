@@ -104,9 +104,9 @@ extension AppModel {
                 guard let self else { return .refused("Bloom is still starting up.") }
                 return await self.splitPaneForBridge(order, axis: axis, anchor: anchor, in: workspaceID)
             },
-            PaneCloseTool { [weak self] kind, workspaceID in
+            PaneCloseTool { [weak self] request, workspaceID in
                 guard let self else { return .refused("Bloom is still starting up.") }
-                return await self.closePaneForBridge(kind, in: workspaceID)
+                return await self.closePaneForBridge(request, in: workspaceID)
             },
             PaneRenameTool { [weak self] title, kind, workspaceID in
                 guard let self else { return .refused("Bloom is still starting up.") }
@@ -688,25 +688,30 @@ extension AppModel {
     func openPaneForBridge(_ order: PaneOrder, in workspaceID: WorkspaceID) async -> PaneOutcome {
         guard let model = paneTarget(workspaceID) else { return .refused(Self.noWorkspaceForPane) }
         let tabs = WorkspaceTabsStore.shared
-        NewPane.open(order.kind, in: model, url: order.url ?? "", title: order.title) { content in
-            // Placed either way, and selected only when asked. A pane opened in the background is
-            // still in the strip, which is the whole point of being able to ask for one: the
-            // agent has put it within reach without taking the reader out of what they are doing.
+        // Selected only when asked. A pane opened in the background is still in the strip, which
+        // is the whole point of being able to ask for one: the agent has put it within reach
+        // without taking the reader out of what they are doing.
+        // Creating a chat makes it the active one, and the inspector, a notification reply and a
+        // handoff all follow the active chat, so a chat opened behind gives that back too.
+        let previouslyActive = model.activeSessionID
+        if !order.focus { tabs.holdFront(in: model) }
+        NewPane.open(
+            order.kind, in: model, url: order.url ?? "", title: order.title, openedByAgent: true
+        ) { content in
             if order.focus {
                 tabs.select(content, in: model)
-            } else {
-                tabs.reveal(content, in: model)
+            } else if let previouslyActive, case .chat(let created) = content,
+                      model.activeSessionID == created {
+                // Only while the new chat still holds it: a chat the reader clicked meanwhile stays.
+                model.adoptActiveChat(previouslyActive)
             }
         }
         return .opened(order.confirmation)
     }
 
-    /// Which pane of the tab in front a kind names, or the sentence saying why none does.
-    ///
-    /// One copy for `pane_close` and `pane_rename` rather than two, because both ask the same
-    /// question of the same layout and a second reading is how they would come to disagree about
-    /// what "the browser" means. `verb` is the only thing that differs, and it is in the refusal
-    /// because a model told "nothing was closed" after asking for a rename learns the wrong thing.
+    /// Which pane of the tab in front a kind names for `pane_rename`, or the sentence saying why
+    /// none does. `verb` is in the refusal because a model told "nothing was closed" after asking
+    /// for a rename learns the wrong thing.
     private func paneForBridge(
         _ kind: PaneKind?, in tab: PaneContent, of workspaceID: WorkspaceID, verb: String
     ) -> Result<String, PaneRefusal> {
@@ -726,38 +731,76 @@ extension AppModel {
         return .success(found)
     }
 
-    /// `pane_close`, through the same surgery the pane's own close control uses.
-    ///
-    /// Two refusals rather than one, because they are different facts and a model that is told
-    /// only "no" cannot tell them apart: nothing of that kind is open, and closing this would
-    /// leave the column empty.
-    func closePaneForBridge(_ kind: PaneKind?, in workspaceID: WorkspaceID) async -> PaneOutcome {
+    /// `pane_close`: `PaneClosure` decides which pane and what closing it means, and this side
+    /// does it through the same doors the window's own controls use. A pane in a split goes
+    /// through the surgery the pane's close control uses; a tab goes the way the strip's close
+    /// button sends it, and a chat through `closeChatForBridge`, so it keeps `chat_close`'s refusal
+    /// of a running chat and of the last one.
+    func closePaneForBridge(
+        _ request: PaneCloseRequest, in workspaceID: WorkspaceID
+    ) async -> PaneOutcome {
         guard let model = paneTarget(workspaceID) else { return .refused(Self.noWorkspaceForPane) }
-        let tabs = WorkspaceTabsStore.shared
-        guard let tab = tabs.selectedTab(in: model) else {
-            return .refused("There is nothing open in that workspace to close.")
-        }
 
-        let layout = tabs.layout(of: tab)
-        let pane: String
-        switch paneForBridge(kind, in: tab, of: model.workspace.id, verb: "closed") {
-        case .failure(let refusal): return .refused(refusal.sentence)
-        case .success(let found): pane = found
-        }
+        switch PaneClosure.plan(request, in: paneMap(of: model)) {
+        case .refused(let sentence):
+            return .refused(sentence)
 
-        // The last one standing stays. A centre column with nothing in it is a window that looks
-        // broken, and an agent tidying up after itself must not be able to produce one.
-        guard layout.panes.count > 1 else {
-            return .refused(
-                "That is the only pane open, and Bloom will not leave the centre column empty. "
-                    + "Open something else first, or leave this one."
+        case let .eject(pane, tab, confirmation):
+            guard WorkspaceTabsStore.shared.close(pane: pane, in: tab, of: model.workspace.id) else {
+                return .refused("Bloom could not close that pane.")
+            }
+            return .opened(confirmation)
+
+        case .closeTab(.chat(let sessionID), _):
+            switch await closeChatForBridge(sessionID, in: workspaceID) {
+            case .refused(let sentence): return .refused(sentence)
+            case .closed(let chat): return .opened("Closed the chat '\(chat.title)'. It is in Recently Closed.")
+            }
+
+        case let .closeTab(.tool(id), kind):
+            let centre = CenterTabStore.shared
+            guard let tab = centre.tabs(for: workspaceID).first(where: { $0.id == id }) else {
+                return .refused("That tab is not in the strip any more, so nothing was closed.")
+            }
+            await centre.close(tab, in: model)
+            return .opened(
+                kind == .terminal ? "Closed the terminal and stopped its shell." : "Closed the browser."
             )
         }
+    }
 
-        guard tabs.close(pane: pane, in: tab, of: model.workspace.id) else {
-            return .refused("Bloom could not close that pane.")
+    /// The strip as `PaneClosure` reads it, numbered the way `pane_list` numbers it.
+    private func paneMap(of model: WorkspaceModel) -> PaneMap {
+        let tabs = WorkspaceTabsStore.shared
+        let workspaceID = model.workspace.id
+        let entries = tabs.entries(in: model)
+        let browsers = browserNumbers(in: model)
+        let terminals = terminalNumbers(in: model)
+
+        let mapped = entries.map { entry in
+            let layout = tabs.layout(of: entry)
+            let panes = layout.panes.map { pane in
+                let content = tabs.content(of: pane, in: entry)
+                let kind = paneKind(of: content, in: workspaceID)
+                var number: Int?
+                var openedByAgent = false
+                if case .tool(let id) = content {
+                    openedByAgent = CenterTabStore.shared.tabs(for: workspaceID)
+                        .first { $0.id == id }?.openedByAgent ?? false
+                    switch kind {
+                    case .browser: number = browsers[id]
+                    case .terminal: number = terminals[id]
+                    case .chat, nil: number = nil
+                    }
+                }
+                return PaneMap.Pane(
+                    layoutPane: pane, content: content, kind: kind, number: number,
+                    openedByAgent: openedByAgent
+                )
+            }
+            return PaneMap.Tab(root: entry, panes: panes, focus: layout.focus)
         }
-        return .opened(kind.map { "Closed the \($0.title.lowercased())." } ?? "Closed that pane.")
+        return PaneMap(tabs: mapped, front: tabs.selectedTab(in: model, entries: entries))
     }
 
     /// `pane_rename`, writing the name to whichever of the two places a pane's name lives in.

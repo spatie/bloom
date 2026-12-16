@@ -294,15 +294,15 @@ struct PaneToolTests {
 
     /// The pair was half a pair: both of the others told the model that closing was the reader's
     /// to do, which is asking somebody to tidy up after a tool.
-    @Test("closing takes the same kinds opening does, and none of its own")
+    @Test("closing takes the same kinds opening does, and the numbers pane_list prints")
     func closingSpeaksTheSameVocabulary() {
         let close = PaneCloseTool { _, _ in .opened("") }
         guard case .object(let schema) = close.tool.inputSchema,
               case .object(let properties)? = schema["properties"]
         else { Issue.record("no schema"); return }
-        // A kind and nothing else: no pane id, because a model handed one would be closing
-        // something by a number it guessed.
-        #expect(Set(properties.keys) == ["kind"])
+        // A kind, or the numbers pane_list prints, and no pane id: a model handed one would be
+        // closing something by a string it guessed.
+        #expect(Set(properties.keys) == ["kind", "browser", "terminal"])
         // And no required argument, since leaving it out means the focused pane.
         #expect(schema["required"] == nil)
     }

@@ -27,7 +27,8 @@ import Foundation
 /// worse. An id is a uuid, which a model cannot read, cannot repeat to a person and can carry in
 /// from somewhere stale. A name is the page's own title most of the time, so it changes under the
 /// caller as the page navigates and two tabs on one site share it. A kind, which is what
-/// `pane_close` and `pane_rename` take, works only while there is one of the thing.
+/// `pane_rename` takes and `pane_close` takes beside these numbers, works only while there is one
+/// of the thing.
 ///
 /// So: 1, 2, 3, left to right in the strip, exactly as the listing prints them. It is a handle that
 /// lives as long as the listing that produced it, which every tool description says out loud

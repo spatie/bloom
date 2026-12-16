@@ -124,9 +124,10 @@ public enum BridgeToolApproval {
         // different weight from `workspace_merge`, which is deliberately not on this list.
         "pane_open",
         "pane_split",
-        // Closing is on this list for the same reason opening is, and because it refuses the two
-        // cases that would cost anything: it will not empty the centre column, and it cannot name
-        // the review or the notes, which hold the reader's own work.
+        // Closing is on this list for the same reason opening is. What it can cost is bounded: it
+        // stops a shell or unloads a page only in a tab an agent opened, a chat goes through
+        // `chat_close`'s checks into Recently Closed, it will not empty the workspace, and it
+        // cannot name the review or the notes. See `PaneClosure`.
         "pane_close",
         // A name, on a tab the reader is looking at, which they undo by double clicking it and
         // typing the old one back. There is nothing here for a person to weigh that they cannot
