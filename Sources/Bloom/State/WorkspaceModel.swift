@@ -1291,6 +1291,11 @@ final class WorkspaceModel {
         isRunningSetup = false
     }
 
+    /// Put on hold: every chat's idle agent process is let go. See `TranscriptModel.releaseIdleProvider`.
+    func releaseIdleAgents() async {
+        for transcript in transcripts.values { await transcript.releaseIdleProvider() }
+    }
+
     /// The workspace itself is going away, so the runners go too. `stopEverything` signals the
     /// agents, and a transcript left holding a live runner would keep its pump for the rest of the
     /// launch.

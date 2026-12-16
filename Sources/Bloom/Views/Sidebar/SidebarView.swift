@@ -49,6 +49,7 @@ struct SidebarView: View {
     /// workspace needs. A preference for the same reason hiding a project is one, and the status
     /// bar binds the same key so the two cannot disagree. See `SidebarGrouping`.
     @AppStorage(SidebarGrouping.storageKey) private var storedGrouping = SidebarGrouping.fallback.rawValue
+    @AppStorage(OnHoldOrder.storageKey) private var storedOnHoldOrder = OnHoldOrder.fallback.rawValue
     @AppStorage(SidebarSectionOrder.storageKey)
     private var storedSectionOrder = SidebarSectionOrder.fallback.rawValue
     @AppStorage(SidebarPreferences.showsDiffStatsKey)
@@ -58,6 +59,13 @@ struct SidebarView: View {
     /// preference: folding the long tail away to read the short one is a thing you do while
     /// working, not a decision about how the app looks.
     @State private var foldedStatusGroups: Set<SidebarStatusGroup> = []
+
+    /// Folded until opened, so a glance at the pane shows only the work in progress. Window state,
+    /// like the status sections above.
+    @State private var isOnHoldFolded = true
+    /// The room below the content, which sets the gap that keeps On hold at the foot of the pane.
+    /// See `SidebarOnHoldGap`.
+    @State private var onHoldRoom = SidebarOnHoldRoom()
 
     /// Which workspaces have their subagent rows folded away. Held here because the rows it
     /// controls are built here, and open by default: see `SubagentDisclosure`.
@@ -180,6 +188,7 @@ struct SidebarView: View {
                         conversationsSection
                     }
                 }
+                onHoldSection
             }
         // The native list owns row height, keyboard navigation and which row is selected. How the
         // selected row is drawn is `SidebarSelectionFill`'s, on each row, for the reason given there.
@@ -192,6 +201,9 @@ struct SidebarView: View {
         // selection above, keyboard navigation and the standard insets. Four points is not worth
         // that. Project rows use the list's own vertical insets too.
             .listStyle(.sidebar)
+            // A gap above On hold means the content fits, so there is nothing to scroll. Without
+            // this, resizing the window flashed a scroller for the turn the gap takes to follow.
+            .scrollIndicators(onHoldRoom.gap > 0 ? .never : .automatic)
             .animation(reduceMotion ? nil : Motion.pane, value: storedSectionOrder)
             .confirmation($stoppingCrew) { pending in
                 Confirmation(
@@ -247,7 +259,7 @@ struct SidebarView: View {
                 .accessibilityAddTraits(.isHeader)
                 .selectionDisabled()
 
-                ForEach(app.ask.workspaceConversations, id: \.id) { chat in
+                ForEach(app.ask.railConversations, id: \.id) { chat in
                     ConversationSidebarRow(chat: chat)
                         .tag(SidebarSelection.conversation(chat.id))
                         .sidebarSelection(selectionStyle(for: .conversation(chat.id)))
@@ -257,6 +269,59 @@ struct SidebarView: View {
                 }
             }
         }
+    }
+
+    /// Last whatever the order of the two above, because it holds what was put away. No `onMove`:
+    /// a workspace on hold has left its project's order, and gets its place back when it returns.
+    @ViewBuilder
+    private var onHoldSection: some View {
+        let count = onHoldCount
+        if count > 0 {
+            Section {
+                SidebarOnHoldHeader(count: count, isFolded: isOnHoldFolded) {
+                    toggleOnHold(count: count)
+                }
+                // Outside the button, so the gap is not something to click.
+                .padding(.top, onHoldRoom.gap)
+                .selectionDisabled()
+                if !isOnHoldFolded {
+                    ForEach(heldRows) { row in
+                        switch row.kind {
+                        case .workspace(let workspace, let projectName):
+                            workspaceRow(workspace, projectName: projectName)
+                        case .conversation(let chat):
+                            ConversationSidebarRow(chat: chat)
+                                .tag(SidebarSelection.conversation(chat.id))
+                                .sidebarSelection(selectionStyle(for: .conversation(chat.id)))
+                                .moveDisabled(true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Only under the All filter, like the Conversations section they were taken from.
+    private var heldConversations: [Session] {
+        filter == .all ? app.ask.heldConversations : []
+    }
+
+    private var heldRows: [SidebarHeldRow] {
+        let workspaces = groups.flatMap { group in
+            group.onHold.map {
+                SidebarHeldRow(kind: .workspace($0, projectName: group.repo.name), name: $0.name, heldAt: $0.onHoldAt)
+            }
+        }
+        let conversations = heldConversations.map {
+            SidebarHeldRow(kind: .conversation($0), name: app.ask.title(for: $0), heldAt: app.ask.conversationHolds[$0.id])
+        }
+        return OnHoldOrder(stored: storedOnHoldOrder).sorted(
+            workspaces + conversations, name: \.name, heldAt: \.heldAt
+        )
+    }
+
+    private var onHoldCount: Int {
+        groups.reduce(0) { $0 + $1.onHold.count } + heldConversations.count
     }
 
     private func sectionHeader(for section: SidebarTopSection, title: String) -> some View {
@@ -451,6 +516,14 @@ struct SidebarView: View {
             }
             .allowsHitTesting(false)
         }
+        .background {
+            SidebarOnHoldGap(
+                gap: onHoldRoom.gap,
+                isShown: onHoldCount > 0,
+                isFolded: isOnHoldFolded
+            ) { onHoldRoom = $0 }
+            .allowsHitTesting(false)
+        }
         // Delete on a selected row, which every Mac list that can delete binds and which
         // `onDeleteCommand` appeared nowhere in this app to answer. It is the menu item's own
         // action rather than a second path to the same place: `AppModel.archive` runs the git
@@ -605,6 +678,13 @@ struct SidebarView: View {
         reflow()
     }
 
+    /// The rows and the gap move in one update and without animation. Animated, or with the gap
+    /// left to the probe a turn later, the heading jumped after the rows had already moved.
+    private func toggleOnHold(count: Int) {
+        onHoldRoom = onHoldRoom.adding(rows: isOnHoldFolded ? count : -count)
+        isOnHoldFolded.toggle()
+    }
+
     private func toggleFold(_ group: SidebarStatusGroup) {
         if foldedStatusGroups.remove(group) == nil { foldedStatusGroups.insert(group) }
         reflow()
@@ -635,7 +715,7 @@ struct SidebarView: View {
     }
 
     private var conversationIdentities: Set<SessionID> {
-        Set(app.ask.workspaceConversations.map(\.id))
+        Set(app.ask.railConversations.map(\.id))
     }
 
     /// Hidden projects still on screen, whose headers dim when "Show hidden projects" is on.
@@ -925,9 +1005,12 @@ struct SidebarView: View {
     }
 
     /// Whether this workspace has a row in the pane right now, rather than being filtered out or
-    /// folded away inside a project.
+    /// folded away inside a project or On hold.
     private func isDrawn(_ workspace: Workspace) -> Bool {
-        paneRows.contains { row in
+        if workspace.onHold {
+            return !isOnHoldFolded && groups.contains { $0.onHold.contains { $0.id == workspace.id } }
+        }
+        return paneRows.contains { row in
             guard case .workspace(let shown, _) = row else { return false }
             return shown.id == workspace.id
         }
@@ -950,8 +1033,8 @@ struct SidebarView: View {
             workspace: workspace,
             arrival: arrival,
             projectName: projectName,
-            // Only the status view, where no header above the row says which project this is.
-            trailingRepo: grouping == .status
+            // Where no header above the row says which project this is: the status view, and On hold.
+            trailingRepo: grouping == .status || workspace.onHold
                 ? app.repos.first { $0.id == workspace.repoID }
                 : nil,
             isShowingSubagents: subagentDisclosure.shows(workspace.id),

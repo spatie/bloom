@@ -15,7 +15,7 @@ struct ProviderIdleSettingsSection: View {
                     Text("After \(value) minutes").tag(value)
                 }
             }
-            Text("Conversations resume when you send again. Active work and waiting questions keep their processes. Codex may ask again for permissions granted only for the previous process.")
+            Text("Conversations resume when you send again. Active work and waiting questions keep their processes. Putting a workspace or conversation on hold releases its idle processes whatever this is set to. Codex may ask again for permissions granted only for the previous process.")
                 .font(Typo.caption)
                 .foregroundStyle(Palette.textSecondary)
             if let failure { Text(failure).foregroundStyle(.red) }

@@ -55,6 +55,25 @@ struct WorkspaceMarkTests {
         #expect(WorkspaceUnreadMark.action(for: workspace(unread: true, state: .archived)) == nil)
     }
 
+    // MARK: - The on hold mark
+
+    @Test("a workspace is offered On hold, a held one its removal, an archived one nothing")
+    func theOnHoldItemChangesItsLabel() {
+        var held = workspace()
+        held.onHold = true
+        #expect(WorkspaceOnHoldMark.action(for: workspace()) == .putOnHold)
+        #expect(WorkspaceOnHoldMark.action(for: held) == .takeOffHold)
+        #expect(WorkspaceOnHoldMark.action(for: workspace(state: .archived)) == nil)
+    }
+
+    /// A permission question asked under a folded On hold would hold its agent unseen.
+    @Test("a turn in progress cannot be put on hold, and never stops one coming off")
+    func aTurnInProgressCannotBePutOnHold() {
+        #expect(!WorkspaceOnHoldMark.isEnabled(.putOnHold, turnIsOpen: true))
+        #expect(WorkspaceOnHoldMark.isEnabled(.putOnHold, turnIsOpen: false))
+        #expect(WorkspaceOnHoldMark.isEnabled(.takeOffHold, turnIsOpen: true))
+    }
+
     // MARK: - The colour
 
     /// The whole reason `WorkspaceColour` exists rather than a second list of hexes. A workspace's
@@ -95,6 +114,25 @@ struct WorkspaceMarkTests {
         #expect(workspace(colour: "not a colour").colourMark == nil)
         #expect(workspace(colour: "not a colour").colourDescription == nil)
         #expect(workspace(colour: "").colourMark == nil)
+    }
+
+    @Test("only a workspace that was not held before counts as newly held")
+    func newlyHeldIsTheTransitionOnly() {
+        let staying = workspace()
+        let held = workspace()
+        let released = workspace()
+        let already = workspace()
+        func onHold(_ value: Workspace, _ isHeld: Bool) -> Workspace {
+            var copy = value
+            copy.onHold = isHeld
+            return copy
+        }
+
+        let before = [onHold(staying, false), onHold(held, false), onHold(released, true), onHold(already, true)]
+        let after = [onHold(staying, false), onHold(held, true), onHold(released, false), onHold(already, true)]
+
+        #expect(WorkspaceOnHoldMark.newlyHeld(from: before, to: after) == [held.id])
+        #expect(WorkspaceOnHoldMark.newlyHeld(from: [], to: [onHold(held, true)]) == [held.id])
     }
 
     @Test("a colour in the list is described by its name")

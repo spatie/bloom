@@ -99,6 +99,13 @@ extension Store {
                 nil
             ),
             ("workspaces", "kind", Self.workspaceKindColumn, Self.oneProjectCheckoutIndex),
+            // `upsert` names it, so a database missing it cannot save a workspace at all.
+            (
+                "workspaces", "on_hold",
+                "ALTER TABLE workspaces ADD COLUMN on_hold INTEGER NOT NULL DEFAULT 0;",
+                nil
+            ),
+            ("workspaces", "on_hold_at", "ALTER TABLE workspaces ADD COLUMN on_hold_at REAL;", nil),
         ]
 
         for wanted in required {
@@ -1055,6 +1062,28 @@ extension Store {
                     try db.execute(Self.workspaceKindColumn)
                 }
                 try db.execute(Self.oneProjectCheckoutIndex)
+            },
+
+            // A workspace set aside while somebody else has the next move. See `Workspace.onHold`.
+            { db in
+                let names = Set(
+                    try db.query("PRAGMA table_info(workspaces);").compactMap { $0.string("name") }
+                )
+                if !names.contains("on_hold") {
+                    try db.execute(
+                        "ALTER TABLE workspaces ADD COLUMN on_hold INTEGER NOT NULL DEFAULT 0;"
+                    )
+                }
+            },
+
+            // When a workspace went on hold, for On hold's most recent first order.
+            { db in
+                let names = Set(
+                    try db.query("PRAGMA table_info(workspaces);").compactMap { $0.string("name") }
+                )
+                if !names.contains("on_hold_at") {
+                    try db.execute("ALTER TABLE workspaces ADD COLUMN on_hold_at REAL;")
+                }
             },
         ]
 

@@ -15,6 +15,9 @@ final class AskModel {
     private(set) var pinnedConversations: Set<SessionID> = []
     private(set) var unreadConversations: Set<SessionID> = []
     private(set) var conversationColours: [SessionID: String] = [:]
+    /// Each held conversation and when it went on hold, which orders the On hold section.
+    private(set) var conversationHolds: [SessionID: Date] = [:]
+    var conversationsOnHold: Set<SessionID> { Set(conversationHolds.keys) }
     var closingID: SessionID?
     private unowned let app: AppModel
     private var isChanging = false
@@ -188,6 +191,7 @@ final class AskModel {
             ConversationPaneState.discardStoredLayout(for: id)
             pinnedConversations.remove(id)
             conversationColours[id] = nil
+            conversationHolds[id] = nil
             archiveRevision &+= 1
             if app.selection == .archivedConversation(id) { app.selection = .home }
             let owned = AskConversation.workspaceDirectory(besideDatabaseAt: store.path, id: id)
@@ -304,8 +308,49 @@ final class AskModel {
     /// The conversations the rail lists: everything but the blank ones. See `AskConversation.isBlank`.
     var listedSessions: [Session] { sessions.filter { !isBlank($0) } }
 
+    /// Every listed conversation, held or not, which is what Home counts and shows.
     var workspaceConversations: [Session] {
         ConversationListing.ordered(listedSessions, pinned: pinnedConversations)
+    }
+
+    /// The sidebar's Conversations section.
+    var railConversations: [Session] { railSplit.listed }
+
+    /// The sidebar's On hold section.
+    var heldConversations: [Session] { railSplit.onHold }
+
+    private var railSplit: (listed: [Session], onHold: [Session]) {
+        let active = conversationsOnHold.filter(isTurnOpen)
+        return ConversationListing.split(
+            listedSessions, pinned: pinnedConversations, onHold: conversationsOnHold, active: active
+        )
+    }
+
+    func setOnHold(_ id: SessionID, _ onHold: Bool) async {
+        guard let store = app.store else { return }
+        do {
+            let now = Date()
+            try await store.setSetting(
+                ConversationListing.onHoldKey(id), onHold ? ConversationListing.onHoldValue(now) : nil
+            )
+            if onHold {
+                conversationHolds[id] = now
+                await transcripts[id]?.releaseIdleProvider()
+            } else {
+                conversationHolds[id] = nil
+            }
+        } catch { report(error, title: "Could not change the hold") }
+    }
+
+    private func clearStoredHold(_ id: SessionID) async {
+        do {
+            try await app.store?.setSetting(ConversationListing.onHoldKey(id), nil)
+        } catch { report(error, title: "Could not change the hold") }
+    }
+
+    /// The store has already dropped the mark in `enqueueDelivery`; this keeps the rail in step.
+    func noteMessageSent(_ id: SessionID) {
+        conversationHolds[id] = nil
     }
 
     func togglePin(_ id: SessionID) async {
@@ -331,7 +376,7 @@ final class AskModel {
 
     func reorderConversations(from offsets: IndexSet, to destination: Int) async {
         guard let store = app.store else { return }
-        let before = workspaceConversations
+        let before = railConversations
         guard let after = ConversationListing.reordered(
             before, pinned: pinnedConversations, from: offsets, to: destination
         ) else {
@@ -358,6 +403,12 @@ final class AskModel {
         conversationColours = Dictionary(uniqueKeysWithValues: colours.map {
             (SessionID(String($0.key.dropFirst("conversation.colour.".count))), $0.value)
         })
+        let held = (try? await store.settings(prefix: ConversationListing.onHoldPrefix)) ?? []
+        conversationHolds = Dictionary(uniqueKeysWithValues: held.compactMap { entry in
+            ConversationListing.heldAt(stored: entry.value).map {
+                (SessionID(String(entry.key.dropFirst(ConversationListing.onHoldPrefix.count))), $0)
+            }
+        })
     }
 
     /// Blank by its row, unless its transcript already has something in it, which covers the
@@ -381,6 +432,11 @@ final class AskModel {
         transcripts[id]?.isRunning == true || transcripts[id]?.subagents.isWorking == true
     }
 
+    /// Running or stopped on a question: what keeps a conversation out of On hold.
+    func isTurnOpen(_ id: SessionID) -> Bool {
+        isRunning(id) || transcripts[id]?.isAwaitingPermission == true
+    }
+
     /// The mark one conversation's row wears in the sidebar.
     func status(for id: SessionID) -> WorkspaceStatus {
         ConversationListing.status(
@@ -392,6 +448,12 @@ final class AskModel {
 
     func noteTurnFinished(_ id: SessionID, wasViewed: Bool) {
         guard sessions.contains(where: { $0.id == id }) else { return }
+        // A turn only runs after a delivery, which cleared the stored mark, including one an
+        // agent sent through the bridge. Cleared on disk again for a hold put on while that
+        // delivery was still queued.
+        if conversationHolds.removeValue(forKey: id) != nil {
+            Task { await clearStoredHold(id) }
+        }
         if wasViewed {
             unreadConversations.remove(id)
         } else {

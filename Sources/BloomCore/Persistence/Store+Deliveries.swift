@@ -10,7 +10,7 @@ extension Store {
         _ delivery: Delivery, clearingDraftMatching draft: String?, sourcePlan: PlanArtefact? = nil
     ) throws -> Delivery {
         try db.transaction {
-            let queued = try enqueueDelivery(delivery)
+            let queued = try insertDelivery(delivery)
             if let sourcePlan { try queuePlanSource(sourcePlan, delivery: queued) }
             if let draft, try self.draft(sessionID: delivery.targetSessionID) == draft {
                 try saveDraft(sessionID: delivery.targetSessionID, body: "")
@@ -41,10 +41,29 @@ extension Store {
     /// the ones on disk. Callers hold that id to cancel the row again.
     @discardableResult
     public func enqueueDelivery(_ delivery: Delivery) throws -> Delivery {
+        try db.transaction { try insertDelivery(delivery) }
+    }
+
+    /// The body of `enqueueDelivery`, for callers already inside a transaction, which SQLite
+    /// cannot nest. Inside one, a failed insert also takes back the hold marks cleared before it.
+    private func insertDelivery(_ delivery: Delivery) throws -> Delivery {
         var delivery = delivery
         if delivery.kind == .owner, delivery.interactionMode == nil {
             delivery.interactionMode = try session(id: delivery.targetSessionID)?.interactionMode
         }
+        // Whoever sends it, a message means the work is moving again. `on_hold = 1` keeps the
+        // common case from firing the update hook for a row that does not change.
+        try db.run(
+            """
+            UPDATE workspaces SET on_hold = 0, on_hold_at = NULL
+            WHERE on_hold = 1 AND id = (SELECT workspace_id FROM sessions WHERE id = ?)
+            """,
+            [.text(delivery.targetSessionID)]
+        )
+        try db.run(
+            "DELETE FROM settings WHERE key = ?",
+            [.text(ConversationListing.onHoldKey(delivery.targetSessionID))]
+        )
         try db.run(
             """
             INSERT INTO deliveries
@@ -225,7 +244,7 @@ extension Store {
         _ message: WorkspaceMessage, into chat: Session
     ) throws -> WorkspaceMessage {
         try db.transaction {
-            let delivery = try enqueueDelivery(Delivery(
+            let delivery = try insertDelivery(Delivery(
                 targetSessionID: chat.id,
                 sourceWorkspaceID: message.source.workspaceID,
                 kind: .message,

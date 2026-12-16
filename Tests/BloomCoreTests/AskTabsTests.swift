@@ -137,7 +137,9 @@ struct AskTabsTests {
         #expect(try await store.restoreConversation(id: conversation.id) == nil)
 
         _ = try await store.closeAskConversation(id: conversation.id, selected: conversation.id)
+        try await store.setSetting(ConversationListing.onHoldKey(conversation.id), "1")
         #expect(try await store.deleteArchivedConversation(id: conversation.id))
+        #expect(try await store.setting(ConversationListing.onHoldKey(conversation.id)) == nil)
         #expect(try await store.session(id: conversation.id) == nil)
         #expect(try await store.messageCount(sessionID: conversation.id) == 0)
         #expect(try await store.session(id: neighbour.id) != nil)

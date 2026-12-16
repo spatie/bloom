@@ -1,7 +1,7 @@
 import BloomCore
 
 /// The small changes a person makes to a workspace that is already there: its name, its pin, its
-/// colour, whether it is showing as unread, and the branch it targets.
+/// colour, whether it is showing as unread, whether it is on hold, and the branch it targets.
 ///
 /// One subject, and the thing they share is the rule that makes them safe. Every one of these
 /// goes through `Store.update(workspaceID:)` rather than `upsert`, because a workspace row has a
@@ -78,6 +78,33 @@ extension AppModel {
     func setUnread(_ workspace: Workspace, _ unread: Bool) async {
         guard let store else { return }
         _ = try? await store.update(workspaceID: workspace.id) { $0.unread = unread }
+    }
+
+    /// Sending a message clears it too, in `Store.enqueueDelivery`.
+    func setOnHold(_ workspace: Workspace, _ onHold: Bool) async {
+        guard let store else { return }
+        _ = try? await store.update(workspaceID: workspace.id) { $0.onHold = onHold }
+    }
+
+    /// Called from the reload that publishes the mark, so every writer of it is covered.
+    func releaseIdleAgents(of held: [WorkspaceID]) {
+        for id in held {
+            guard let model = existingModel(for: id) else { continue }
+            Task { await model.releaseIdleAgents() }
+        }
+    }
+
+    /// Carries out a hold the workspace's own agent asked for, now that its turn has ended.
+    ///
+    /// Asked again, because a crew member or a queued message can have arrived since. Only the
+    /// chat whose turn has just ended is excused. Dropped when the owner pressed Stop: they have
+    /// just stepped in.
+    func holdIfRequested(_ workspace: Workspace, endedIn sessionID: SessionID, wasStopped: Bool) async {
+        guard takeHoldBooking(of: workspace.id, endedIn: sessionID), !wasStopped, let store,
+              workspaces.contains(where: { $0.id == workspace.id }) else { return }
+        let objection = await WorkspaceHoldSafety.objection(to: workspace, excusing: sessionID, store: store)
+        guard objection == nil else { return }
+        await setOnHold(workspace, true)
     }
 
     /// The colour on a workspace row, or nil to take it off.
