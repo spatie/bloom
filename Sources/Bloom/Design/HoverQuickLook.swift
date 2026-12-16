@@ -91,19 +91,27 @@ final class HoverQuickLookController: NSResponder, @MainActor QLPreviewPanelData
             isRepeat: event.isARepeat,
             pointerMoved: moved,
             isOverFile: target != nil,
+            isWritingDraft: target.map { isWritingDraft(in: window, over: $0.view) } ?? false,
             hasSheet: window.attachedSheet != nil
         )
         guard opens, let target else { return false }
-        return show(target, in: window)
+        return show(target.url, in: window)
     }
 
-    private func target(in window: NSWindow) -> URL? {
+    /// A chip inside the draft is left out: it is text in the draft itself, so counting it would
+    /// mean a focused composer could never preview its own attachments.
+    private func isWritingDraft(in window: NSWindow, over source: NSView) -> Bool {
+        guard let editor = window.firstResponder as? ComposerTextView, editor !== source else { return false }
+        return !editor.string.isEmpty
+    }
+
+    private func target(in window: NSWindow) -> (view: NSView, url: URL)? {
         for view in sources.allObjects where view.window === window && !view.isHiddenOrHasHiddenAncestor {
             let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
             guard view.visibleRect.contains(point),
                   let source = view as? any HoverQuickLookSource,
                   let url = source.quickLookURL(at: point) else { continue }
-            return url
+            return (view, url)
         }
         return nil
     }
