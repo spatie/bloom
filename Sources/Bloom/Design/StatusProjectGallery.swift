@@ -1,14 +1,13 @@
 import SwiftUI
 import BloomCore
 
-/// The status view's two ways of saying which project a row belongs to, drawn by the real rows.
+/// The status view's rule for saying which project a row belongs to, drawn by the real rows.
 ///
-/// In that view the rows of every project are interleaved by what each agent is doing, so what
-/// names the project depends on how many are in the list: the first row of each run of one
-/// project's rows names it when there are several, and one line above the sections names it when there is one. The decision is
-/// `StatusProjectLabelling`; this page is what it looks like, so the two can be judged beside the
-/// plain project view's rows rather than described. Nothing on it is hand drawn: the rows are
-/// `WorkspaceRow` and the scope line is `SidebarStatusScopeRow`.
+/// In that view the rows of every project are interleaved by what each agent is doing, so the
+/// first row of each run of one project's rows names it, with several projects and with one. The
+/// rule is `StatusProjectLabelling`; this page is what it looks like, so it can be judged beside
+/// the plain project view's rows rather than described. Nothing on it is hand drawn: the rows are
+/// `WorkspaceRow`.
 ///
 /// Nothing is running, for the reason `SidebarIndentGallery` gives. The title bar is not on this
 /// page either: it is a toolbar item, and an offscreen render cannot host one.
@@ -67,12 +66,7 @@ struct StatusProjectGallery: View {
 
             HStack(alignment: .top, spacing: 20) {
                 pane("Several projects: a name opens each run") { list(Self.several, labelled: true) }
-                pane("One project: named once, above the list") {
-                    SidebarStatusScopeRow(repo: Self.bloom)
-                        .frame(minHeight: Self.listRowMinimum)
-                        .padding(.leading, SidebarMetrics.rowIndent)
-                    list(Self.single, labelled: false)
-                }
+                pane("One project: the same rule") { list(Self.single, labelled: true) }
             }
         }
         .padding(Metrics.gutter)

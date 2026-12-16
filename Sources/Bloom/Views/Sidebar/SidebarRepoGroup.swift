@@ -86,9 +86,6 @@ enum SidebarPaneRow: Identifiable {
     /// One of the pane's section headings when it is grouped by status. Carries its count, because
     /// a folded section is otherwise a heading that says nothing about what it is holding.
     case statusHeading(SidebarStatusGroup, count: Int, isFolded: Bool)
-    /// The one line that names the project when the status view is drawing a single project, so
-    /// there is no row to put the name on. See `StatusProjectLabelling`.
-    case statusScope(RepoID)
     /// The sentence that stands where a project's rows would be when it has none.
     case notice(repoID: RepoID)
 
@@ -110,7 +107,6 @@ enum SidebarPaneRow: Identifiable {
         case .pending(let pending): "workspace:" + pending.id.rawValue
         case .notice(let repoID): "notice:" + repoID.rawValue
         case .statusHeading(let group, _, _): "status:" + group.rawValue
-        case .statusScope(let repoID): "statusScope:" + repoID.rawValue
         }
     }
 
@@ -121,7 +117,7 @@ enum SidebarPaneRow: Identifiable {
     var childKey: String? {
         switch self {
         case .crew, .subagent: id
-        case .project, .workspace, .pending, .notice, .statusHeading, .statusScope: nil
+        case .project, .workspace, .pending, .notice, .statusHeading: nil
         }
     }
 
@@ -134,7 +130,7 @@ enum SidebarPaneRow: Identifiable {
         case .subagent(_, _, let repoID): .subagent(projectID: repoID)
         case .pending(let pending): .pending(projectID: pending.repoID)
         case .notice(let repoID): .notice(projectID: repoID)
-        case .statusHeading, .statusScope: .heading
+        case .statusHeading: .heading
         }
     }
 

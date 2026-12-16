@@ -38,8 +38,8 @@ struct WorkspaceRow: View {
     var isStarting = false
     /// The project's name, drawn in small type above the workspace's own, when no header above the
     /// row says which project it is: the first row of each run of one project's rows in the status
-    /// view of several projects. Nil in the project view, where the header above the row
-    /// already says it, and in a status view of one project, which names it once instead. See
+    /// view. Nil in the project view, where the header above the row already says it, and on the
+    /// other rows of a run. See
     /// `StatusProjectLabelling`.
     var projectLabel: String?
     /// How many subagents the running turn has, and whether their rows are open.
