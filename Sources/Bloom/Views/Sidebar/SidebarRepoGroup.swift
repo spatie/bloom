@@ -86,8 +86,8 @@ enum SidebarPaneRow: Identifiable {
     /// One of the pane's section headings when it is grouped by status. Carries its count, because
     /// a folded section is otherwise a heading that says nothing about what it is holding.
     case statusHeading(SidebarStatusGroup, count: Int, isFolded: Bool)
-    /// The name above a run of one project's rows in a status section. See `ProjectRuns`.
-    case runSeparator(ProjectRuns.Placement, title: String, section: SidebarStatusGroup)
+    /// The name above one project's rows in a status section. See `ProjectGroup`.
+    case projectSeparator(RepoID, title: String, section: SidebarStatusGroup)
     /// The sentence that stands where a project's rows would be when it has none.
     case notice(repoID: RepoID)
 
@@ -109,7 +109,7 @@ enum SidebarPaneRow: Identifiable {
         case .pending(let pending): "workspace:" + pending.id.rawValue
         case .notice(let repoID): "notice:" + repoID.rawValue
         case .statusHeading(let group, _, _): "status:" + group.rawValue
-        case .runSeparator(let placement, _, let section): "run:" + section.rawValue + ":" + placement.id
+        case .projectSeparator(let repoID, _, let section): "separator:" + section.rawValue + ":" + repoID.rawValue
         }
     }
 
@@ -120,7 +120,7 @@ enum SidebarPaneRow: Identifiable {
     var childKey: String? {
         switch self {
         case .crew, .subagent: id
-        case .project, .workspace, .pending, .notice, .statusHeading, .runSeparator: nil
+        case .project, .workspace, .pending, .notice, .statusHeading, .projectSeparator: nil
         }
     }
 
@@ -133,7 +133,7 @@ enum SidebarPaneRow: Identifiable {
         case .subagent(_, _, let repoID): .subagent(projectID: repoID)
         case .pending(let pending): .pending(projectID: pending.repoID)
         case .notice(let repoID): .notice(projectID: repoID)
-        case .statusHeading, .runSeparator: .heading
+        case .statusHeading, .projectSeparator: .heading
         }
     }
 

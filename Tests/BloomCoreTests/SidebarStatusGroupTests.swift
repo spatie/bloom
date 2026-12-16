@@ -5,10 +5,10 @@ import Testing
 /// What the pane looks like when it is sorted by what each workspace needs.
 @Suite("Sidebar status grouping")
 struct SidebarStatusGroupTests {
-    private func workspace(_ id: String, touched: Date = .distantPast) -> Workspace {
+    private func workspace(_ id: String, in project: String = "r1", touched: Date = .distantPast) -> Workspace {
         Workspace(
             id: WorkspaceID(id),
-            repoID: RepoID("r1"),
+            repoID: RepoID(project),
             name: id,
             branch: "bloom/\(id)",
             path: "/tmp/\(id)",
@@ -132,6 +132,18 @@ struct SidebarStatusGroupTests {
         let rows = [workspace("a", touched: now.addingTimeInterval(-60)), read]
         let listing = SidebarStatusListing.build(workspaces: rows, status: { _ in .clean })
         #expect(listing.sections.first?.workspaces.first?.id == read.id)
+    }
+
+    @Test func idleKeepsAProjectTogetherUnderItsMostRecentWorkspace() {
+        let now = Date()
+        let rows = [
+            workspace("a-old", in: "a", touched: now.addingTimeInterval(-300)),
+            workspace("a-new", in: "a", touched: now),
+            workspace("b-old", in: "b", touched: now.addingTimeInterval(-200)),
+            workspace("b-new", in: "b", touched: now.addingTimeInterval(-100)),
+        ]
+        let listing = SidebarStatusListing.build(workspaces: rows, status: { _ in .clean })
+        #expect(listing.sections.first?.workspaces.map(\.id.rawValue) == ["a-new", "a-old", "b-new", "b-old"])
     }
 
     @Test func onlyIdleRanksByRecency() {

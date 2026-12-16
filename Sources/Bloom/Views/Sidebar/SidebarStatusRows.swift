@@ -7,8 +7,8 @@ import BloomCore
 /// `SidebarPaneRow.rows` produces for the project view so that one `ForEach`, one selection and one
 /// set of animations serve both.
 ///
-/// There are no project headers in this shape, so a separator above each run of one project's rows
-/// says which project they belong to. See `ProjectRuns`.
+/// There are no project headers in this shape, so each section gathers its rows by project under a
+/// separator that names it. See `ProjectGroup`.
 enum SidebarStatusRows {
     /// - Parameter folded: the sections the owner has folded away. Only `idle` can be one, and it
     ///   still draws its heading and its count, so a folded section is never a section that has
@@ -45,31 +45,41 @@ enum SidebarStatusRows {
             ))
             guard !isFolded else { continue }
 
-            let owners = section.workspaces.map(\.repoID) + waiting.map(\.repoID)
-            let separators = ProjectRuns.placements(above: owners).enumerated().map { offset, placement in
-                placement.map {
-                    SidebarPaneRow.runSeparator($0, title: projectName(owners[offset]), section: section.group)
+            let entries = section.workspaces.map(Entry.workspace) + waiting.map(Entry.pending)
+            for project in ProjectGroup.grouping(entries, by: \.repoID) {
+                let repoID = project.project
+                let title = projectName(repoID)
+                rows.append(.projectSeparator(repoID, title: title, section: section.group))
+                for entry in project.items {
+                    switch entry {
+                    case .pending(let pending):
+                        rows.append(.pending(pending))
+                    case .workspace(let workspace):
+                        rows.append(.workspace(workspace, projectName: title))
+                        rows.append(contentsOf: crew(workspace.id).map {
+                            .crew($0, workspaceID: workspace.id, repoID: repoID)
+                        })
+                        guard showsSubagents(workspace.id) else { continue }
+                        rows.append(contentsOf: subagents(workspace.id).map {
+                            .subagent($0, workspaceID: workspace.id, repoID: repoID)
+                        })
+                    }
                 }
-            }
-
-            for (workspace, separator) in zip(section.workspaces, separators) {
-                if let separator { rows.append(separator) }
-                rows.append(.workspace(workspace, projectName: projectName(workspace.repoID)))
-                rows.append(contentsOf: crew(workspace.id).map {
-                    .crew($0, workspaceID: workspace.id, repoID: workspace.repoID)
-                })
-                if showsSubagents(workspace.id) {
-                    rows.append(contentsOf: subagents(workspace.id).map {
-                        .subagent($0, workspaceID: workspace.id, repoID: workspace.repoID)
-                    })
-                }
-            }
-            for (pending, separator) in zip(waiting, separators.dropFirst(section.workspaces.count)) {
-                if let separator { rows.append(separator) }
-                rows.append(.pending(pending))
             }
         }
 
         return rows
+    }
+
+    private enum Entry {
+        case workspace(Workspace)
+        case pending(PendingWorkspace)
+
+        var repoID: RepoID {
+            switch self {
+            case .workspace(let workspace): workspace.repoID
+            case .pending(let pending): pending.repoID
+            }
+        }
     }
 }

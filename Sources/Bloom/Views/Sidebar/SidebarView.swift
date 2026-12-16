@@ -544,8 +544,8 @@ struct SidebarView: View {
             )
             .selectionDisabled()
             .moveDisabled(true)
-        case .runSeparator(_, let title, _):
-            SidebarRunSeparatorRow(title: title)
+        case .projectSeparator(_, let title, _):
+            SidebarProjectSeparatorRow(title: title)
                 .selectionDisabled()
                 .moveDisabled(true)
         case .workspace(let workspace, let projectName):
