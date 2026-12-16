@@ -11,7 +11,7 @@ import Foundation
 /// * A project that dominates a section is named once rather than on every row.
 /// * Projects that alternate each start a run, so every row is named and nothing is lost.
 /// * One project is the same rule: it is named on the first row of each section. It needs no line
-///   of its own above the list, and a second project turning up changes nothing about the others.
+///   of its own above the list, so no line appears or disappears when a second project turns up.
 ///
 /// Putting the name in a section heading instead does not hold, because two projects share a
 /// status as soon as there are two projects.

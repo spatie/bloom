@@ -65,8 +65,8 @@ struct StatusProjectGallery: View {
                 .font(Typo.title)
 
             HStack(alignment: .top, spacing: 20) {
-                pane("Several projects: a name opens each run") { list(Self.several, labelled: true) }
-                pane("One project: the same rule") { list(Self.single, labelled: true) }
+                pane("Several projects: a name opens each run") { list(Self.several) }
+                pane("One project: the same rule") { list(Self.single) }
             }
         }
         .padding(Metrics.gutter)
@@ -89,7 +89,7 @@ struct StatusProjectGallery: View {
         }
     }
 
-    private func list(_ sections: [(SidebarStatusGroup, [Sample])], labelled: Bool) -> some View {
+    private func list(_ sections: [(SidebarStatusGroup, [Sample])]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(sections, id: \.0) { group, samples in
                 SidebarStatusHeadingRow(
@@ -99,7 +99,7 @@ struct StatusProjectGallery: View {
                 .frame(height: 28)
                 let starts = StatusProjectLabelling.runStarts(samples.map(\.repo.id))
                 ForEach(Array(samples.enumerated()), id: \.element.id) { index, sample in
-                    row(sample, labelled: labelled && starts[index])
+                    row(sample, labelled: starts[index])
                 }
             }
         }
