@@ -36,10 +36,9 @@ struct WorkspaceRow: View {
     var isRunning: Bool
     var isAwaitingPermission = false
     var isStarting = false
-    /// The project this row belongs to, drawn as a tile at the trailing edge, and only in the
-    /// status view: there the rows of six projects are interleaved by what each agent is doing, so
-    /// nothing else on the row says where the work lives. Nil in the project view, where the header
-    /// above the row already says it and a tile on every row would repeat it a dozen times.
+    /// The project this row belongs to, drawn as a tile at the trailing edge, and only under On
+    /// hold, where rows of several projects share one section and nothing else on the row says where
+    /// the work lives. Nil elsewhere, where a header or separator above the row already says it.
     var trailingRepo: Repo?
     /// How many subagents the running turn has, and whether their rows are open.
     ///

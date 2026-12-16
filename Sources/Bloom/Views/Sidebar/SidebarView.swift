@@ -617,6 +617,10 @@ struct SidebarView: View {
             )
             .selectionDisabled()
             .moveDisabled(true)
+        case .projectSeparator(_, let title, _):
+            SidebarProjectSeparatorRow(title: title)
+                .selectionDisabled()
+                .moveDisabled(true)
         case .workspace(let workspace, let projectName):
             workspaceRow(workspace, projectName: projectName)
         case .crew(let member, let workspaceID, _):
@@ -851,7 +855,8 @@ struct SidebarView: View {
             }
             return SidebarStatusRows.rows(
                 listing: listing,
-                projectName: { names[$0] ?? "" },
+                // A create can be under way in a project the pane is hiding, which is in no group.
+                projectName: { id in names[id] ?? app.repos.first { $0.id == id }?.name ?? "" },
                 folded: foldedStatusGroups,
                 crew: app.crew(of:),
                 subagents: app.subagents(of:),
@@ -1033,10 +1038,8 @@ struct SidebarView: View {
             workspace: workspace,
             arrival: arrival,
             projectName: projectName,
-            // Where no header above the row says which project this is: the status view, and On hold.
-            trailingRepo: grouping == .status || workspace.onHold
-                ? app.repos.first { $0.id == workspace.repoID }
-                : nil,
+            // On hold has no header above the row saying which project this is.
+            trailingRepo: workspace.onHold ? app.repos.first { $0.id == workspace.repoID } : nil,
             isShowingSubagents: subagentDisclosure.shows(workspace.id),
             onToggleSubagents: { toggleSubagents(workspace.id) },
             showsDiffStats: showsDiffStats,
