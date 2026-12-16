@@ -96,10 +96,6 @@ struct SidebarView: View {
     /// being removed and reinserted, with nothing to animate it. This changes when, and only when,
     /// a row moves, so a status update that moves nothing puts the list into no transaction.
     @State private var statusArrangement: [String] = []
-    /// The rows that open a run of one project's rows in the status view, and
-    /// so say their project. Written with the rows it describes, so a row never draws a label the
-    /// run it sits in does not expect. Empty in the project view. See `StatusProjectLabelling`.
-    @State private var statusNamedRows: Set<WorkspaceID> = []
     /// The selected workspace that stays in Ready to read until it is left. See
     /// `SidebarReadingHold`.
     @State private var readingHold: WorkspaceID?
@@ -548,6 +544,10 @@ struct SidebarView: View {
             )
             .selectionDisabled()
             .moveDisabled(true)
+        case .runSeparator(_, let title, _):
+            SidebarRunSeparatorRow(title: title)
+                .selectionDisabled()
+                .moveDisabled(true)
         case .workspace(let workspace, let projectName):
             workspaceRow(workspace, projectName: projectName)
         case .crew(let member, let workspaceID, _):
@@ -588,11 +588,7 @@ struct SidebarView: View {
             // notice below. It fades in like any other row that turns up: the tracker was
             // handed its id in `regroup`, which is also what stops the stored row fading
             // in over the top of it a moment later. See `PendingWorkspaceRow`.
-            PendingWorkspaceRow(
-                pending: pending,
-                projectName: app.repos.first { $0.id == pending.repoID }?.name,
-                showsProjectName: statusNamedRows.contains(pending.id)
-            )
+            PendingWorkspaceRow(pending: pending)
                 .arrivingRow(arrival.isArriving(pending.id))
                 .selectionDisabled()
                 .moveDisabled(true)
@@ -755,7 +751,6 @@ struct SidebarView: View {
     private func builtRows() -> [SidebarPaneRow] {
         switch grouping {
         case .projects:
-            statusNamedRows = []
             return SidebarPaneRow.rows(
                 groups,
                 showingEmptyProjects: showsEmptyProjects,
@@ -778,10 +773,10 @@ struct SidebarView: View {
             statusArrangement = listing.sections.flatMap { section in
                 section.workspaces.map { section.group.rawValue + ":" + $0.id.rawValue }
             }
-            statusNamedRows = StatusProjectLabelling.namedRows(in: listing, pending: app.pendingWorkspaces)
             return SidebarStatusRows.rows(
                 listing: listing,
-                projectName: { names[$0] ?? "" },
+                // A create can be under way in a project the pane is hiding, which is in no group.
+                projectName: { id in names[id] ?? app.repos.first { $0.id == id }?.name ?? "" },
                 folded: foldedStatusGroups,
                 crew: app.crew(of:),
                 subagents: app.subagents(of:),
@@ -960,9 +955,6 @@ struct SidebarView: View {
             workspace: workspace,
             arrival: arrival,
             projectName: projectName,
-            // Where no header above the row says which project this is: the first row of each run
-            // in the status view, which `StatusProjectLabelling` picks out.
-            projectLabel: statusNamedRows.contains(workspace.id) ? projectName : nil,
             isShowingSubagents: subagentDisclosure.shows(workspace.id),
             onToggleSubagents: { toggleSubagents(workspace.id) },
             showsDiffStats: showsDiffStats,

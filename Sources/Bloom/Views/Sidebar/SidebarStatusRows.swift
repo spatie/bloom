@@ -7,9 +7,8 @@ import BloomCore
 /// `SidebarPaneRow.rows` produces for the project view so that one `ForEach`, one selection and one
 /// set of animations serve both.
 ///
-/// There are no project headers in this shape, so which project a row belongs to is said another
-/// way: by the first row of each run of one project's rows. See `StatusProjectLabelling` and
-/// `WorkspaceRow.projectLabel`.
+/// There are no project headers in this shape, so a separator above each run of one project's rows
+/// says which project they belong to. See `ProjectRuns`.
 enum SidebarStatusRows {
     /// - Parameter folded: the sections the owner has folded away. Only `idle` can be one, and it
     ///   still draws its heading and its count, so a folded section is never a section that has
@@ -46,7 +45,15 @@ enum SidebarStatusRows {
             ))
             guard !isFolded else { continue }
 
-            for workspace in section.workspaces {
+            let owners = section.workspaces.map(\.repoID) + waiting.map(\.repoID)
+            let separators = ProjectRuns.placements(above: owners).enumerated().map { offset, placement in
+                placement.map {
+                    SidebarPaneRow.runSeparator($0, title: projectName(owners[offset]), section: section.group)
+                }
+            }
+
+            for (workspace, separator) in zip(section.workspaces, separators) {
+                if let separator { rows.append(separator) }
                 rows.append(.workspace(workspace, projectName: projectName(workspace.repoID)))
                 rows.append(contentsOf: crew(workspace.id).map {
                     .crew($0, workspaceID: workspace.id, repoID: workspace.repoID)
@@ -57,7 +64,10 @@ enum SidebarStatusRows {
                     })
                 }
             }
-            rows.append(contentsOf: waiting.map { .pending($0) })
+            for (pending, separator) in zip(waiting, separators.dropFirst(section.workspaces.count)) {
+                if let separator { rows.append(separator) }
+                rows.append(.pending(pending))
+            }
         }
 
         return rows
