@@ -412,4 +412,14 @@ struct TabMigrationDefaultsTests {
         #expect(!"center.tabs.w1".hasPrefix(TabDefaults.tabPrefix))
         #expect("center.tab.s1".hasPrefix(TabDefaults.tabPrefix))
     }
+
+    @Test("the selected tab key is read by no other scan")
+    func selectionPrefixStandsAlone() {
+        let key = TabDefaults.selectionKey(WorkspaceID("w1"))
+        let scanned = [
+            TabDefaults.legacyCentrePrefix, TabDefaults.tabPrefix,
+            TabDefaults.tabListPrefix, TabDefaults.stripPrefix, TabDefaults.splitPrefix,
+        ]
+        #expect(scanned.allSatisfy { !key.hasPrefix($0) && !$0.hasPrefix(TabDefaults.selectionPrefix) })
+    }
 }
