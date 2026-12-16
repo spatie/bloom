@@ -4,6 +4,34 @@ import Testing
 
 @Suite("Agent account profiles", .tags(.persistence), .scratchDirectory)
 struct AgentAccountProfileTests {
+    @Test("Renaming an account keeps its id, its home and its bindings, and refuses a taken name")
+    func rename() async throws {
+        let store = try makeTestStore("agent-account-rename")
+        let repo = try await store.upsert(Repo(name: "client", path: TestScratch.unique("repo")))
+        let azur = try await store.createAgentAccountProfile(kind: .claudeCode, name: "Azur")
+        let other = try await store.createAgentAccountProfile(kind: .claudeCode, name: "Other")
+        try await store.setDefaultAccount(azur.id, for: repo.id, kind: .claudeCode)
+
+        let renamed = try await store.renameAgentAccountProfile(id: azur.id, to: "  recrutement ")
+        let recased = try await store.renameAgentAccountProfile(id: azur.id, to: "Recrutement")
+        await #expect(throws: AgentAccountProfileError.duplicateName) {
+            try await store.renameAgentAccountProfile(id: azur.id, to: "other")
+        }
+        await #expect(throws: AgentAccountProfileError.invalidNameOrProvider) {
+            try await store.renameAgentAccountProfile(id: azur.id, to: "   ")
+        }
+        await #expect(throws: AgentAccountProfileError.unknownProfile) {
+            try await store.renameAgentAccountProfile(id: .new(), to: "Anything")
+        }
+
+        #expect(renamed.id == azur.id)
+        #expect(renamed.name == "recrutement")
+        #expect(recased.name == "Recrutement")
+        #expect(store.agentAccountHome(renamed) == store.agentAccountHome(azur))
+        #expect(try await store.defaultAccount(for: repo.id, kind: .claudeCode) == azur.id)
+        #expect(try await store.agentAccountProfiles().map(\.name) == ["Recrutement", other.name])
+    }
+
     @Test("A session keeps its first account when its project default changes")
     func sessionBinding() async throws {
         let store = try makeTestStore("agent-accounts")
