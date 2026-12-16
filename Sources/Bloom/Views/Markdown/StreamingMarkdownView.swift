@@ -42,6 +42,18 @@ private enum StreamingMarkdownText {
         lineHeight: ChatLineHeight, allowedSchemes: Set<String>, rendered: NSAttributedString
     )?
 
+    /// Everything a block's rendering reads besides the block. The code scheme is here because a
+    /// code block's background is the theme's, and the other colours resolve when drawn.
+    private struct RenderContext: Equatable {
+        let proseMeasure: CGFloat
+        let scale: CGFloat
+        let face: ChatFont
+        let lineHeight: ChatLineHeight
+        let codeScheme: CodeScheme
+    }
+
+    private static var blockRenders = StreamedBlockRenders<MarkdownBlock, RenderContext, NSAttributedString>()
+
     static func native(
         _ text: String, proseMeasure: CGFloat, scale: CGFloat,
         face: ChatFont, lineHeight: ChatLineHeight, allowedSchemes: Set<String>
@@ -51,12 +63,30 @@ private enum StreamingMarkdownText {
            value.lineHeight == lineHeight, value.allowedSchemes == allowedSchemes {
             return value.rendered
         }
-        let rendered = nativeBlocks(
-            MarkdownParser.parse(text, allowedSchemes: allowedSchemes), proseMeasure: proseMeasure,
-            scale: scale, face: face, lineHeight: lineHeight
+        let context = RenderContext(
+            proseMeasure: proseMeasure, scale: scale, face: face, lineHeight: lineHeight,
+            codeScheme: ColourThemePreference.shared.codeScheme
         )
+        let pieces = blockRenders.render(MarkdownParser.parse(text, allowedSchemes: allowedSchemes), in: context) {
+            nativeBlocks([$0], proseMeasure: proseMeasure, scale: scale, face: face, lineHeight: lineHeight)
+        }
+        let rendered = joined(pieces, separator: NSAttributedString(string: "\n\n", attributes: [
+            .font: Typo.body.resolvedNSFont(scale: scale, face: face),
+            .foregroundColor: NSColor(Palette.textPrimary),
+        ]))
         nativeCache = (text, proseMeasure, scale, face, lineHeight, allowedSchemes, rendered)
         return rendered
+    }
+
+    /// The separator carries the attributes `nativeBlocks` gives any run left without a font, so the
+    /// joined pieces are the text one call over every block would have built.
+    private static func joined(_ pieces: [NSAttributedString], separator: NSAttributedString) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: "")
+        for (index, piece) in pieces.enumerated() {
+            if index > 0 { result.append(separator) }
+            result.append(piece)
+        }
+        return result
     }
 
     private static func nativeBlocks(

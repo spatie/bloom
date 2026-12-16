@@ -69,6 +69,18 @@ struct MarkdownParserTests {
         #expect(MarkdownParser.parse("**") == [.paragraph(inline: [.text("**")])])
     }
 
+    @Test("mixed marks, or text after the marks, is not a rule")
+    func thematicBreakNeedsOneMarkOnly() {
+        #expect(MarkdownParser.parse("-*-") == [.paragraph(inline: [.text("-*-")])])
+        #expect(MarkdownParser.parse("--- a") == [.paragraph(inline: [.text("--- a")])])
+    }
+
+    @Test("a long line of prose stays one run of text")
+    func longLineIsOneRun() {
+        let line = Array(repeating: "word", count: 3_000).joined(separator: " ")
+        #expect(MarkdownParser.parse(line) == [.paragraph(inline: [.text(line)])])
+    }
+
     @Test("a fenced block keeps its code verbatim and detects its language")
     func fencedCode() {
         let blocks = MarkdownParser.parse("```swift\nlet x = 1\n```")
