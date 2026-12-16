@@ -1,19 +1,27 @@
 import Foundation
 
 /// A workspace or project-free conversation in the same Home list.
-public enum HomeMixedItem: Identifiable, Sendable {
-    case workspace(HomeRow)
-    case conversation(Session)
+public struct HomeMixedItem: Identifiable, Hashable, Sendable {
+    public indirect enum Content: Hashable, Sendable {
+        case workspace(HomeRow)
+        case conversation(Session)
+    }
 
-    public var id: HomeMixedItemID {
-        switch self {
-        case .workspace(let row): .workspace(row.id)
-        case .conversation(let session): .conversation(session.id)
-        }
+    /// Stored and boxed, because SwiftUI reads every row's id on every list diff, and deriving it
+    /// from the enum copied the whole row each time.
+    public let id: HomeMixedItemID
+    public let content: Content
+
+    public static func workspace(_ row: HomeRow) -> Self {
+        Self(id: .workspace(row.id), content: .workspace(row))
+    }
+
+    public static func conversation(_ session: Session) -> Self {
+        Self(id: .conversation(session.id), content: .conversation(session))
     }
 
     var date: Date {
-        switch self {
+        switch content {
         case .workspace(let row): row.workspace.lastActivityAt
         // Archiving does not make an old conversation new work in the dated list.
         case .conversation(let session): session.updatedAt
@@ -21,16 +29,16 @@ public enum HomeMixedItem: Identifiable, Sendable {
     }
 
     var bytes: Int {
-        switch self {
+        switch content {
         case .workspace(let row): row.bytes ?? 0
         case .conversation: 0
         }
     }
 
     var sortKey: String {
-        switch self {
-        case .workspace(let row): "workspace:\(row.id.rawValue)"
-        case .conversation(let session): "conversation:\(session.id.rawValue)"
+        switch id {
+        case .workspace(let id): "workspace:\(id.rawValue)"
+        case .conversation(let id): "conversation:\(id.rawValue)"
         }
     }
 }
@@ -40,7 +48,7 @@ public enum HomeMixedItemID: Hashable, Sendable {
     case conversation(SessionID)
 }
 
-public struct HomeMixedGroup: Identifiable, Sendable {
+public struct HomeMixedGroup: Identifiable, Equatable, Sendable {
     public var id: HomeMixedGroupID
     public var title: String
     public var items: [HomeMixedItem]
