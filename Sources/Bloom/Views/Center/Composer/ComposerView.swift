@@ -70,6 +70,8 @@ struct ComposerView: View {
         VStack(spacing: 0) {
             if let model {
                 WorkspaceReferencesBand(model: model)
+                    // Its list is keyed to the workspace it was made for, so a reused view needs a new one.
+                    .id(model.workspace.id)
             }
             if let destinationLabel {
                 ComposerDestinationStrip(
