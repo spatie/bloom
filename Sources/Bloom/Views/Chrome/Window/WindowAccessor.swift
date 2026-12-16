@@ -1,18 +1,27 @@
 import AppKit
 import SwiftUI
 
+/// A view's window as SwiftUI state, held weakly. A strong `NSWindow?` in `@State` lives in the
+/// graph the window's own hosting view owns, so closed settings windows and dismissed sheets were
+/// never released, and each was still measured on every switch back to Bloom.
+struct WeakWindow: Equatable {
+    weak var window: NSWindow?
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.window === rhs.window }
+}
+
 /// Exposes the hosting window for title-bar customization that SwiftUI does not model directly.
 struct WindowAccessor: NSViewRepresentable {
-    @Binding var window: NSWindow?
+    @Binding var window: WeakWindow
 
     func makeNSView(context: Context) -> WindowReadingView {
         let view = WindowReadingView()
-        view.onWindowChange = { window = $0 }
+        view.onWindowChange = { window = WeakWindow(window: $0) }
         return view
     }
 
     func updateNSView(_ nsView: WindowReadingView, context: Context) {
-        nsView.onWindowChange = { window = $0 }
+        nsView.onWindowChange = { window = WeakWindow(window: $0) }
         nsView.reportWindow()
     }
 

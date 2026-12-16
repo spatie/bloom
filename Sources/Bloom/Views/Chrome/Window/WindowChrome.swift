@@ -13,17 +13,17 @@ struct WindowChrome: ViewModifier {
     /// neighbours in `BloomApp` take the model the same way for the same reason.
     let app: AppModel
 
-    @State private var window: NSWindow?
+    @State private var hostWindow = WeakWindow()
     @State private var strip: TitleBarStripController?
 
     func body(content: Content) -> some View {
         content
-            .background(WindowAccessor(window: $window))
-            .onChange(of: window, initial: true) { _, _ in apply() }
+            .background(WindowAccessor(window: $hostWindow))
+            .onChange(of: hostWindow, initial: true) { _, _ in apply() }
     }
 
     private func apply() {
-        guard let window else { return }
+        guard let window = hostWindow.window else { return }
         window.isOpaque = false
         window.backgroundColor = .clear
         window.titlebarAppearsTransparent = true

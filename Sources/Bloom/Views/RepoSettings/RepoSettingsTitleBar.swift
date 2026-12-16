@@ -31,19 +31,19 @@ import BloomCore
 struct RepoSettingsTitleBar: ViewModifier {
     let repo: Repo
 
-    @State private var window: NSWindow?
+    @State private var hostWindow = WeakWindow()
 
     func body(content: Content) -> some View {
         content
-            .background(WindowAccessor(window: $window))
+            .background(WindowAccessor(window: $hostWindow))
             // Both halves can arrive first: the window is attached a pass after the view exists,
             // and a project renamed in the main window changes the folder under an open window.
-            .onChange(of: window, initial: true) { _, _ in apply() }
+            .onChange(of: hostWindow, initial: true) { _, _ in apply() }
             .onChange(of: repo.path) { _, _ in apply() }
     }
 
     private func apply() {
-        guard let window else { return }
+        guard let window = hostWindow.window else { return }
         // The title itself stays `navigationTitle`'s to set, so there is one place that decides
         // what this window is called.
         window.titleVisibility = .visible
