@@ -80,7 +80,8 @@ public enum SidebarStatusGroup: String, CaseIterable, Sendable, Hashable {
     /// read top to bottom; this one is the long tail everything falls into when it is done, so a
     /// row that has just arrived from Ready to read would otherwise land somewhere in the middle of
     /// twenty others, which is the same as landing nowhere. Most recently touched first puts what
-    /// you have just finished with at the top, where you can still find it.
+    /// you have just finished with at the top, where you can still find it. Its project comes up
+    /// with it, so an older row can sit above a newer one of another project.
     public var ranksByRecency: Bool { self == .idle }
 
     /// How many rows `idle` has to reach before it is worth offering to fold it.
@@ -140,9 +141,14 @@ public struct SidebarStatusListing: Equatable, Sendable {
         return SidebarStatusListing(
             sections: SidebarStatusGroup.allCases.compactMap { group in
                 guard let rows = byGroup[group], !rows.isEmpty else { return nil }
-                return Section(group: group, workspaces: group.ranksByRecency ? byRecency(rows) : rows)
+                return Section(group: group, workspaces: group.ranksByRecency ? byProject(byRecency(rows)) : rows)
             }
         )
+    }
+
+    /// The other sections are already in project order, which is the order the pane hands them in.
+    private static func byProject(_ workspaces: [Workspace]) -> [Workspace] {
+        ProjectGroup.grouping(workspaces, by: \.repoID).flatMap(\.items)
     }
 
     /// Most recently touched first, with the order they arrived in as the tiebreak.

@@ -1,11 +1,11 @@
 import SwiftUI
 import BloomCore
 
-/// The name above a run of one project's rows, where no project header says it. See `ProjectRuns`.
+/// The name above one project's rows, where no project header says it. See `ProjectGroup`.
 ///
 /// A row of the list rather than part of the workspace under it, so it is never selected, hovered
 /// or archived with one.
-struct SidebarRunSeparatorRow: View {
+struct SidebarProjectSeparatorRow: View {
     var title: String
 
     @Environment(\.sidebarRowIndent) private var rowIndent

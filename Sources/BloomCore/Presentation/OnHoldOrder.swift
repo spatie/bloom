@@ -1,7 +1,8 @@
 import Foundation
 
-/// How the sidebar's On hold section is ordered. Workspaces and conversations are one list there,
-/// because what is looked for is the thing set aside, whatever kind it is.
+/// How the sidebar's On hold section is ordered. Workspaces and conversations are sorted as one
+/// list, because what is looked for is the thing set aside, whatever kind it is. `ProjectGroup`
+/// then gathers it by project, so this orders the rows of a group, and the groups by their first.
 public enum OnHoldOrder: String, Sendable, CaseIterable, Identifiable {
     case recent
     case name

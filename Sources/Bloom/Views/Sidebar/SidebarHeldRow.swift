@@ -2,12 +2,12 @@ import BloomCore
 import Foundation
 
 /// One row of the On hold section, where workspaces and conversations are a single list ordered by
-/// `OnHoldOrder`.
+/// `OnHoldOrder`, then gathered by project.
 struct SidebarHeldRow: Identifiable {
     enum Kind {
         case workspace(Workspace, projectName: String)
         case conversation(Session)
-        case separator(ProjectRuns.Placement, title: String)
+        case separator(RepoID?, title: String)
     }
 
     let kind: Kind
@@ -18,17 +18,18 @@ struct SidebarHeldRow: Identifiable {
         switch kind {
         case .workspace(let workspace, _): "workspace:\(workspace.id.rawValue)"
         case .conversation(let chat): "conversation:\(chat.id.rawValue)"
-        case .separator(let placement, _): "run:\(placement.id)"
+        case .separator(let project, _): "separator:\(project?.rawValue ?? "")"
         }
     }
 
-    /// The rows with a separator above each run of one project's. See `ProjectRuns`.
+    /// The rows gathered by project, each under a separator. Conversations alone need none: there is
+    /// nothing to tell them apart from.
     static func separated(_ rows: [SidebarHeldRow]) -> [SidebarHeldRow] {
-        let placements = ProjectRuns.placements(above: rows.map(\.owner))
-        return zip(rows, placements).flatMap { row, placement in
-            guard let placement else { return [row] }
-            let title = row.projectName ?? "Conversations"
-            return [SidebarHeldRow(kind: .separator(placement, title: title), name: title, heldAt: nil), row]
+        let groups = ProjectGroup.grouping(rows, by: \.owner)
+        guard groups.contains(where: { $0.project != nil }) else { return rows }
+        return groups.flatMap { group in
+            let title = group.items.first?.projectName ?? "Conversations"
+            return [SidebarHeldRow(kind: .separator(group.project, title: title), name: title, heldAt: nil)] + group.items
         }
     }
 
