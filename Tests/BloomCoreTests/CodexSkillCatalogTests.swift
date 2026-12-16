@@ -54,7 +54,7 @@ import Testing
         try tree.skill("custom/skills/extra", name: "extra", description: "Custom home")
         try tree.skill(".codex/skills/default", name: "default", description: "Default home")
         let found = SlashCommandIndex.discover(
-            home: tree.home, project: tree.project, codexHome: "\(tree.home)/custom"
+            home: tree.home, project: tree.project, homes: SlashCommandHomes(codex: "\(tree.home)/custom")
         )
         #expect(found.contains { $0.name == "extra" })
         #expect(!found.contains { $0.name == "default" })

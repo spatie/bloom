@@ -136,6 +136,8 @@ struct ComposerView: View {
             mentionRoot: transcript.cwd,
             attachmentRoot: attachmentRoot,
             attachmentKey: transcript.session.id.rawValue,
+            slashCommandHomes: slashCommandHomes,
+            slashCommandAgent: transcript.session.agentKind,
             reviewComments: reviewComments,
             onRemoveReviewComment: remove(reviewComment:),
             onOpenReviewComment: open(reviewComment:),
@@ -689,6 +691,18 @@ struct ComposerView: View {
     private func open(attachment: PromptAttachment) {
         guard let model else { return }
         FileReview.open(path: attachment.path, in: model)
+    }
+
+    /// The directories this chat's CLI reads, under the account its next launch would use.
+    private func slashCommandHomes() async -> SlashCommandHomes {
+        let session = transcript.session
+        var accountHome: String?
+        if let store = app.store, let profile = try? await store.accountForPreview(session: session) {
+            accountHome = store.agentAccountHome(profile)
+        }
+        return SlashCommandHomes(
+            kind: session.agentKind, accountHome: accountHome, environment: Shell.environment()
+        )
     }
 
     /// Skill and command files use the same in-app file tab as attachments. Absolute paths are

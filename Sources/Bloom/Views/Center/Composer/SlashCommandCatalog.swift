@@ -27,11 +27,25 @@ final class SlashCommandCatalog {
     private var runningPath: String?
     private var codexCatalog: CodexSkillCatalog?
     private var codexPath: String?
+    /// The configuration directories this list is read from. Fixed for the life of the catalogue,
+    /// so a chat whose account changes is handed another catalogue rather than this one re-read.
+    let homes: SlashCommandHomes
+
+    init(homes: SlashCommandHomes = SlashCommandCatalog.defaultHomes) {
+        self.homes = homes
+    }
+
+    /// What a CLI launched with no agent account reads: its defaults, or the directories the
+    /// login shell names.
+    static var defaultHomes: SlashCommandHomes {
+        SlashCommandHomes(kind: .claudeCode, accountHome: nil, environment: Shell.environment())
+    }
 
     /// How long a list is taken on trust before opening the menu re-reads it.
     static let stalenessWindow: TimeInterval = 3
 
-    /// One catalogue per checkout, shared by every composer pointing at it.
+    /// One catalogue per checkout and configuration directories, shared by every composer pointing
+    /// at it. Two chats in one checkout under two agent accounts read two different lists.
     ///
     /// **A composer used to hold its own, and that turned a tab switch into a disk scan.** The
     /// centre pane is destroyed and rebuilt when the column changes tab, so the fresh catalogue
@@ -43,12 +57,18 @@ final class SlashCommandCatalog {
     /// Held for the life of the launch, like `ComposerModelCatalog.shared` and `FileIndex.shared`.
     /// One entry per checkout the window has visited, each a list of tens of commands, so there is
     /// nothing here worth evicting.
-    private static var byPath: [String: SlashCommandCatalog] = [:]
+    private static var byPath: [Key: SlashCommandCatalog] = [:]
 
-    static func shared(for workspacePath: String) -> SlashCommandCatalog {
-        if let held = byPath[workspacePath] { return held }
-        let made = SlashCommandCatalog()
-        byPath[workspacePath] = made
+    private struct Key: Hashable {
+        let path: String
+        let homes: SlashCommandHomes
+    }
+
+    static func shared(for workspacePath: String, homes: SlashCommandHomes) -> SlashCommandCatalog {
+        let key = Key(path: workspacePath, homes: homes)
+        if let held = byPath[key] { return held }
+        let made = SlashCommandCatalog(homes: homes)
+        byPath[key] = made
         return made
     }
 
@@ -100,16 +120,16 @@ final class SlashCommandCatalog {
             task = running
         } else {
             let home = NSHomeDirectory()
-            let codexHome = Shell.environment()["CODEX_HOME"]
+            let homes = homes
             if codexPath != workspacePath {
-                codexCatalog = CodexSkillCatalog.live(project: workspacePath, codexHome: codexHome)
+                codexCatalog = CodexSkillCatalog.live(project: workspacePath, codexHome: homes.codex)
                 codexPath = workspacePath
             }
             let codex = codexCatalog
             task = Task.detached(priority: .utility) {
                 let skills = await codex?.skills()
                 return SlashCommandIndex.discover(
-                    home: home, project: workspacePath, codexSkills: skills, codexHome: codexHome
+                    home: home, project: workspacePath, homes: homes, codexSkills: skills
                 )
             }
             running = task
