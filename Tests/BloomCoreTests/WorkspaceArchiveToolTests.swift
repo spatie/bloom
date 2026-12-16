@@ -453,6 +453,58 @@ struct WorkspaceArchiveToolTests {
         }
     }
 
+    // MARK: - The reason an agent gives
+
+    @Test("the reason reaches the archive order, trimmed, and the call stays about its own workspace")
+    func reasonIsPassedOn() async throws {
+        let (store, mine) = try await fixture()
+        let calls = ArchiveCalls()
+        let tool = WorkspaceArchiveTool { order in
+            await calls.record(order)
+            return .requested
+        }
+        let identity = BridgeIdentity(sessionID: SessionID("asking"), workspaceID: mine.id, role: .workspace)
+
+        let result = await tool.call(
+            request(["reason": .string("  Merged,\n the task is done.  ")]), as: identity, store: store
+        )
+        #expect(!result.isError)
+        #expect(await calls.orders.map(\.reason) == ["Merged, the task is done."])
+    }
+
+    @Test("no reason, or a blank one, archives as before with none recorded")
+    func reasonIsOptional() async throws {
+        let (store, mine) = try await fixture()
+        let calls = ArchiveCalls()
+        let tool = WorkspaceArchiveTool { order in
+            await calls.record(order)
+            return .requested
+        }
+        let identity = BridgeIdentity(sessionID: SessionID("asking"), workspaceID: mine.id, role: .workspace)
+
+        for arguments: [String: JSONValue] in [[:], ["reason": .string("   ")]] {
+            let result = await tool.call(request(arguments), as: identity, store: store)
+            #expect(!result.isError)
+        }
+        #expect(await calls.orders.map(\.reason) == [nil, nil])
+    }
+
+    @Test("a reason that is not a string, or is too long, refuses before anything is archived")
+    func reasonIsRefused() async throws {
+        let (store, mine) = try await fixture()
+        let tool = WorkspaceArchiveTool { _ in
+            Issue.record("an unusable reason still reached the archive")
+            return .archived
+        }
+        let identity = BridgeIdentity(sessionID: SessionID("asking"), workspaceID: mine.id, role: .workspace)
+        let tooLong = String(repeating: "x", count: ArchiveReason.maxLength + 1)
+
+        for value: JSONValue in [.integer(3), .bool(true), .string(tooLong)] {
+            let result = await tool.call(request(["reason": value]), as: identity, store: store)
+            #expect(result.isError)
+        }
+    }
+
     private func request(_ arguments: [String: JSONValue]) -> MCPRequest {
         MCPRequest(id: .integer(1), method: "workspace_archive", params: .object(arguments))
     }

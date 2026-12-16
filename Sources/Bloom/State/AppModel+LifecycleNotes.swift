@@ -12,7 +12,7 @@ extension AppModel {
     /// be told from one that was skipped. The branch and the kept folder are filled in once the
     /// archive has settled them.
     func archiveFacts(
-        of workspace: Workspace, in repo: Repo, skipArchiveScript: Bool
+        of workspace: Workspace, in repo: Repo, skipArchiveScript: Bool, reason: String? = nil
     ) -> WorkspaceLifecycleNote.ArchiveFacts {
         let settings = SettingsLoader.load(repo: repo.path)
         let launch = ScriptLaunch.resolve(
@@ -28,7 +28,8 @@ extension AppModel {
             branchKept: true,
             ranArchiveScript: !skipArchiveScript && scriptIsRunnable
                 && FileManager.default.fileExists(atPath: workspace.path),
-            hasSetupScript: settings.setupScript != nil
+            hasSetupScript: settings.setupScript != nil,
+            reason: reason
         )
     }
 

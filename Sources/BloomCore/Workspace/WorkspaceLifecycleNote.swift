@@ -18,16 +18,19 @@ public struct WorkspaceLifecycleNote: Sendable, Equatable {
         public var hasSetupScript: Bool
         /// Set when Git no longer knew the folder, which is then left on disk with its branch.
         public var keptFolder: String?
+        /// What the agent that asked for the archive said, when it said anything. See `ArchiveReason`.
+        public var reason: String?
 
         public init(
             branch: String, branchKept: Bool, ranArchiveScript: Bool,
-            hasSetupScript: Bool, keptFolder: String? = nil
+            hasSetupScript: Bool, keptFolder: String? = nil, reason: String? = nil
         ) {
             self.branch = branch
             self.branchKept = branchKept
             self.ranArchiveScript = ranArchiveScript
             self.hasSetupScript = hasSetupScript
             self.keptFolder = keptFolder
+            self.reason = reason
         }
     }
 
@@ -35,21 +38,25 @@ public struct WorkspaceLifecycleNote: Sendable, Equatable {
     public let sentence: String
 
     public static func archived(_ facts: ArchiveFacts) -> WorkspaceLifecycleNote {
+        var sentence = archivedSentence(facts)
+        if let reason = facts.reason {
+            sentence += " " + ArchiveReason.sentence(reason)
+        }
+        return WorkspaceLifecycleNote(event: .archived, sentence: sentence)
+    }
+
+    private static func archivedSentence(_ facts: ArchiveFacts) -> String {
         if let folder = facts.keptFolder {
-            return WorkspaceLifecycleNote(event: .archived, sentence: "Workspace archived. Git no longer "
+            return "Workspace archived. Git no longer "
                 + "recognises its folder as a worktree, so the folder at \(folder) and its branch were "
-                + "kept, and the archive script was skipped.")
+                + "kept, and the archive script was skipped."
         }
         var sentence = "Workspace archived. Its worktree was removed"
         sentence += facts.ranArchiveScript ? " after the archive script ran." : "."
-        guard facts.branchKept else {
-            return WorkspaceLifecycleNote(
-                event: .archived, sentence: sentence + " The branch \(facts.branch) was deleted."
-            )
-        }
+        guard facts.branchKept else { return sentence + " The branch \(facts.branch) was deleted." }
         sentence += " The branch \(facts.branch) was kept. Restoring rebuilds the worktree from it"
         sentence += facts.hasSetupScript ? " and runs the setup script again." : "."
-        return WorkspaceLifecycleNote(event: .archived, sentence: sentence)
+        return sentence
     }
 
     /// `relocatedTo` is where the worktree went when its old place was taken.

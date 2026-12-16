@@ -207,9 +207,13 @@ extension AppModel {
             return .refused("This workspace is no longer active. Refresh workspace_list.")
         }
         guard let sessionID = order.afterTurnOf else {
-            return await archiveForBridge(current, review: order.review, requester: .otherAgent)
+            return await archiveForBridge(
+                current, review: order.review, requester: .otherAgent, reason: order.reason
+            )
         }
-        return bookArchiveForBridge(of: current, after: sessionID, review: order.review)
+        return bookArchiveForBridge(
+            of: current, after: sessionID, review: order.review, reason: order.reason
+        )
     }
 
     /// Confirms that the path the model named is a real image or movie inside its own worktree.

@@ -6,11 +6,11 @@ import Testing
 struct WorkspaceLifecycleNoteTests {
     private func facts(
         branchKept: Bool = true, ranArchiveScript: Bool = false, hasSetupScript: Bool = false,
-        keptFolder: String? = nil
+        keptFolder: String? = nil, reason: String? = nil
     ) -> WorkspaceLifecycleNote.ArchiveFacts {
         WorkspaceLifecycleNote.ArchiveFacts(
             branch: "feature/x", branchKept: branchKept, ranArchiveScript: ranArchiveScript,
-            hasSetupScript: hasSetupScript, keptFolder: keptFolder
+            hasSetupScript: hasSetupScript, keptFolder: keptFolder, reason: reason
         )
     }
 
@@ -27,6 +27,27 @@ struct WorkspaceLifecycleNoteTests {
         let note = WorkspaceLifecycleNote.archived(facts())
         #expect(!note.sentence.contains("setup"))
         #expect(!note.sentence.contains("archive script"))
+    }
+
+    @Test("the reason an agent gave ends the note, and a missing full stop is added")
+    func archivedWithReason() {
+        let note = WorkspaceLifecycleNote.archived(facts(reason: "The pull request is merged"))
+        #expect(note.sentence.hasSuffix("Reason given by the agent that asked: The pull request is merged."))
+        let punctuated = WorkspaceLifecycleNote.archived(facts(reason: "Done!"))
+        #expect(punctuated.sentence.hasSuffix("asked: Done!"))
+    }
+
+    @Test("a kept folder still carries the reason")
+    func keptFolderWithReason() {
+        let note = WorkspaceLifecycleNote.archived(facts(keptFolder: "/tmp/x", reason: "Finished"))
+        #expect(note.sentence.contains("/tmp/x"))
+        #expect(note.sentence.hasSuffix("Finished."))
+    }
+
+    @Test("the reason survives being stored as a note row and read back")
+    func reasonRoundTrips() {
+        let note = WorkspaceLifecycleNote.archived(facts(reason: "Owner asked"))
+        #expect(WorkspaceLifecycleNote(payload: note.payload) == note)
     }
 
     @Test("a deleted branch says nothing about restoring")

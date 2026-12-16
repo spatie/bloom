@@ -437,16 +437,20 @@ final class AppModel {
     /// One booking per workspace. A second call from the same agent overwrites the first rather
     /// than queueing behind it, because both name the same worktree and the later one is the one
     /// with the fresher chat behind it.
-    private var archiveBookings: [WorkspaceID: (sessionID: SessionID, review: Bool)] = [:]
+    private var archiveBookings: [WorkspaceID: (sessionID: SessionID, review: Bool, reason: String?)] = [:]
 
     /// Books a workspace to be archived once the asking chat's turn has ended.
-    func bookArchive(of id: WorkspaceID, after sessionID: SessionID, review: Bool = false) {
-        archiveBookings[id] = (sessionID, review)
+    func bookArchive(
+        of id: WorkspaceID, after sessionID: SessionID, review: Bool = false, reason: String? = nil
+    ) {
+        archiveBookings[id] = (sessionID, review, reason)
     }
 
     /// Takes the booking back, if there is one and this is the chat it was waiting on. Answers
-    /// the review preference, or nil if this turn has no booking, so it cannot be acted on twice.
-    func takeArchiveBooking(of id: WorkspaceID, endedIn sessionID: SessionID) -> Bool? {
+    /// what was asked for, or nil if this turn has no booking, so it cannot be acted on twice.
+    func takeArchiveBooking(
+        of id: WorkspaceID, endedIn sessionID: SessionID
+    ) -> (review: Bool, reason: String?)? {
         guard let booking = archiveBookings[id] else { return nil }
         guard booking.sessionID == sessionID else {
             // Usually a crew member finishing before the chat that asked, which is not a fault, so
@@ -458,7 +462,7 @@ final class AppModel {
             return nil
         }
         archiveBookings[id] = nil
-        return booking.review
+        return (booking.review, booking.reason)
     }
 
     /// Workspaces whose own agent asked to be put on hold, keyed to the chat whose turn has to end
