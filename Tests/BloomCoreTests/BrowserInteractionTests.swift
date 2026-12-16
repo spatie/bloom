@@ -128,7 +128,7 @@ struct BrowserInteractionTests {
             Issue.record("expected a sentence"); return
         }
         #expect(met.contains("1.2s"))
-        guard case .told(let gaveUp) = BrowserInteractionReport.wait(wait, .timedOut(10_000)) else {
+        guard case .unmet(let gaveUp) = BrowserInteractionReport.wait(wait, .timedOut(10_000)) else {
             Issue.record("a timeout should not be an error"); return
         }
         #expect(gaveUp.contains("Gave up"))
@@ -148,7 +148,9 @@ struct BrowserInteractionTests {
                 "3", "textbox", "Email", "a@b.test", "type=email", "required,focused",
             ],
             "total": NSNumber(value: 3),
+            "next": NSNumber(value: 4),
         ]))
+        #expect(outline.nextRef == 4)
         let lines = outline.rendered.split(separator: "\n").map(String.init)
         #expect(lines == [
             "- heading \"Prompt more\" [e1] level=1",
@@ -275,13 +277,19 @@ struct BrowserInteractionTests {
     @Test("a reference that has gone says to take a new snapshot")
     func lostReferences() {
         let ref = BrowserElementRef(number: 7)
-        for word in ["missing", "detached"] {
+        for word in ["unknown", "unloaded", "retired", "gone", "ambiguous"] {
             guard case .refused(let sentence) = BrowserInteractionReport.click([word], ref: ref) else {
                 Issue.record("\(word) was not refused"); return
             }
             #expect(sentence.contains("e7"))
             #expect(sentence.contains("snapshot"))
         }
+    }
+
+    /// Without this an agent that loads its tools by name never finds out the batch is there.
+    @Test("an outline says several steps can go in one call")
+    func snapshotsNameTheBatch() {
+        #expect(BrowserInteractionReport.snapshotFooter.contains(BrowserPaneToolName.batch))
     }
 
     @Test("a click under something else says so")

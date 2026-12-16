@@ -140,6 +140,7 @@ extension AppModel {
             BrowserWaitTool(browser),
             BrowserConsoleTool(browser),
             BrowserNetworkTool(browser),
+            BrowserBatchTool(browser),
             WorkspaceArchiveTool { [weak self] order in
                 guard let self else { return .refused("Bloom is still starting up.") }
                 return await self.archiveWorkspaceForBridge(order)

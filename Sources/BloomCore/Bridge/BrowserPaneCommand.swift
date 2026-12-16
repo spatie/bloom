@@ -2,7 +2,7 @@ import Foundation
 
 /// Looking at, and moving, a browser pane the reader has open.
 ///
-/// One value for thirteen tools, for the reason `PaneOrder` is one value for two: every
+/// One value for fourteen tools, for the reason `PaneOrder` is one value for two: every
 /// `browser_` tool asks the same question first, which is "which of the reader's browsers do you
 /// mean", and a second copy of that answer is how two of them would come to disagree about it.
 ///
@@ -94,6 +94,16 @@ public enum BrowserPaneCommand: Sendable, Equatable {
         }
     }
 
+    /// Whether the command can send the page somewhere else a moment after it has returned.
+    ///
+    /// See `BrowserSession.noticeNavigation`, which is what is done about it.
+    public var mayNavigate: Bool {
+        switch self {
+        case .click, .fill, .press: true
+        default: false
+        }
+    }
+
     /// Which tool this command came from.
     ///
     /// Here rather than passed alongside, because the refusals the window gives ("there are three
@@ -134,12 +144,16 @@ public enum BrowserPaneCommand: Sendable, Equatable {
 
 /// What came of asking the window about, or moving, a browser pane.
 ///
-/// Four cases rather than a `Result`, because two of the answers are not text: a census is
+/// More cases than a `Result` has, because two of the answers are not text: a census is
 /// rendered by the tool that asked for it, and a screenshot is bytes. `PaneOutcome` next door says
 /// the ordinary sentence-or-refusal thing the same way.
 public enum BrowserPaneAnswer: Sendable, Equatable {
     /// A sentence for the model, which is what most of these are.
     case told(String)
+    /// A sentence for the model saying that what it asked for did not come about: a wait that ran
+    /// out, or a pane with no page in it. An answer rather than an error when it was the whole
+    /// call, and a failure inside a `browser_batch`, where the next command was counting on it.
+    case unmet(String)
     /// A structured answer, pretty printed by `BridgeToolResult.json`.
     case reported(JSONValue)
     /// A PNG and the sentence that goes with it.
@@ -237,4 +251,5 @@ public enum BrowserPaneToolName {
     public static let wait = "browser_wait"
     public static let console = "browser_console"
     public static let network = "browser_network"
+    public static let batch = "browser_batch"
 }

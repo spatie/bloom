@@ -149,8 +149,9 @@ public struct BrowserScroll: Sendable, Equatable {
                     )
                 )
             }
-            let percent = Int((pages * 100).rounded())
-            guard percent >= minimumPercent, percent <= maximumPercent else {
+            // Judged before it is an `Int`, which traps on infinity, on NaN and on anything too large.
+            let percent = (pages * 100).rounded()
+            guard percent >= Double(minimumPercent), percent <= Double(maximumPercent) else {
                 return .failure(
                     PaneRefusal(
                         "'pages' is between \(fraction(minimumPercent)) and "
@@ -159,7 +160,7 @@ public struct BrowserScroll: Sendable, Equatable {
                     )
                 )
             }
-            return .success(BrowserScroll(direction: direction, percent: percent))
+            return .success(BrowserScroll(direction: direction, percent: Int(percent)))
         }
     }
 

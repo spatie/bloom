@@ -67,29 +67,70 @@ extension BrowserSession {
         }
     }
 
+    /// How long an action is given to turn into a navigation.
+    private static let navigationGrace = Duration.milliseconds(100)
+
+    /// Gives a click, a fill or a key the moment it takes to start a navigation.
+    ///
+    /// **A click on a link answers before the page knows it is leaving.** Measured on a bare
+    /// `WKWebView`: the script returned with `isLoading` still false, the next script ran in the
+    /// old document 0.2 ms later, and the navigation started within 1.5 ms of that. In a
+    /// `browser_batch` the next command is that next script, so a fill went into a page about to
+    /// be thrown away and reported that it had worked. Once the load has started, `settle` at the
+    /// head of the next command waits for it, so all this has to do is see it begin.
+    ///
+    /// A page that navigates from a timer later than this is not caught, and `browser_wait` is
+    /// what a caller has for it.
+    func noticeNavigation() async {
+        let deadline = ContinuousClock.now + Self.navigationGrace
+        while !webView.isLoading, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     // MARK: - Reading and acting
 
+    /// The references every pane has handed out. See `BrowserRefLedger` for why it is one for all
+    /// of them, and why it cannot live in the page.
+    private static var refs = BrowserRefLedger()
+
     func outline() async throws -> BrowserPageOutline {
+        let reserved = Self.refs.reserve(BrowserPageOutline.limit)
         let value = try await webView.callAsyncJavaScript(
             BrowserAgentScript.snapshot,
-            arguments: ["limit": BrowserPageOutline.limit, "chars": BrowserPageOutline.nameLimit],
+            arguments: [
+                "limit": BrowserPageOutline.limit,
+                "chars": BrowserPageOutline.nameLimit,
+                "first": reserved.lowerBound,
+            ],
             contentWorld: Self.agentWorld
         )
         guard let outline = BrowserPageOutline.read(value) else { throw BrowserScriptFailure() }
+        if let unused = outline.nextRef { Self.refs.release(reserved, from: unused) }
         return outline
     }
 
     func click(_ ref: BrowserElementRef) async throws -> [String] {
-        try await words(BrowserAgentScript.click, ["ref": ref.number])
+        try await words(BrowserAgentScript.click, naming(ref))
     }
 
     func fill(_ ref: BrowserElementRef, with text: String) async throws -> [String] {
-        try await words(BrowserAgentScript.fill, ["ref": ref.number, "text": text])
+        try await words(
+            BrowserAgentScript.fill, naming(ref).merging(["text": text]) { current, _ in current }
+        )
+    }
+
+    /// What every script that takes a reference has to be told to find its element.
+    private func naming(_ ref: BrowserElementRef?) -> [String: Any] {
+        [
+            "ref": ref?.number ?? 0,
+            "issued": ref.map(Self.refs.hasIssued) ?? false,
+            "chars": BrowserPageOutline.nameLimit,
+        ]
     }
 
     func press(_ key: BrowserKey, on ref: BrowserElementRef?) async throws -> [String] {
-        try await words(BrowserAgentScript.press, [
-            "ref": ref?.number ?? 0,
+        try await words(BrowserAgentScript.press, naming(ref).merging([
             "key": key.key,
             "code": key.code,
             "keyCode": key.keyCode,
@@ -98,7 +139,7 @@ extension BrowserSession {
             "alt": key.modifiers.contains(.alt),
             "meta": key.modifiers.contains(.meta),
             "character": key.isCharacter,
-        ])
+        ]) { current, _ in current })
     }
 
     /// Polls rather than waiting inside the page. See `BrowserAgentScript.check` for why.
