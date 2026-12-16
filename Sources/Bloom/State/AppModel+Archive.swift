@@ -237,12 +237,16 @@ extension AppModel {
 
     /// A bridge review must not replace a question the owner has not answered. Check again in
     /// the callback because another archive can offer a confirmation while Git is inspecting this one.
-    func archiveForBridge(_ workspace: Workspace, review: Bool) async -> WorkspaceArchiveOutcome {
+    func archiveForBridge(
+        _ workspace: Workspace, review: Bool, requester: ArchiveRequester
+    ) async -> WorkspaceArchiveOutcome {
         var offeredConfirmation = false
         let outcome = await archive(
             workspace, deleteBranch: false, allowsConfirmation: review,
             presentConfirmation: { [self] request in
                 if pendingArchive == nil {
+                    var request = request
+                    request.requester = requester
                     pendingArchive = request
                     offeredConfirmation = true
                 }
@@ -295,7 +299,10 @@ extension AppModel {
         _ workspace: Workspace, endedIn sessionID: SessionID, wasStopped: Bool = false
     ) async {
         guard let review = takeArchiveBooking(of: workspace.id, endedIn: sessionID) else { return }
-        guard let store else { return }
+        guard let store else {
+            refuseBookedArchive(of: workspace, because: "Bloom had no database to check it against.")
+            return
+        }
 
         if wasStopped {
             Log.archive.notice(
@@ -311,25 +318,32 @@ extension AppModel {
         if let objection = await WorkspaceArchiveSafety.objection(
             to: workspace, excusing: nil, store: store
         ) {
-            Log.archive.notice(
-                "the booked archive of \(workspace.name, privacy: .public) was refused: \(objection, privacy: .public)"
-            )
-            notice = BloomNotice(
-                message: "\(workspace.name) asked to be archived when its agent finished, and it "
-                    + "was not. \(objection)"
-            )
+            refuseBookedArchive(of: workspace, because: objection)
             return
         }
 
-        switch await archiveForBridge(workspace, review: review) {
+        switch await archiveForBridge(workspace, review: review, requester: .ownAgent) {
         case .archived, .requested, .confirmationRequired:
             break
         case .refused(let reason):
-            notice = BloomNotice(
-                message: "\(workspace.name) asked to be archived when its agent finished, and it "
-                    + "was not. \(reason)"
-            )
+            refuseBookedArchive(of: workspace, because: reason)
         }
+    }
+
+    /// Tells the owner a booked archive did not happen, and keeps saying it until they dismiss it.
+    ///
+    /// Waits for a dismissal because the agent promised the owner they would be told, and then its
+    /// turn ended: nobody is watching at that moment by construction, so a banner that faded after
+    /// a few seconds in the corner was a promise kept to an empty room. The workspace is still in
+    /// the sidebar with whatever objected still true of it, which is something to act on later.
+    private func refuseBookedArchive(of workspace: Workspace, because reason: String) {
+        Log.archive.notice(
+            "the booked archive of \(workspace.name, privacy: .public) was refused: \(reason, privacy: .public)"
+        )
+        notice = BloomNotice(
+            message: "\(workspace.name) asked to be archived when its agent finished, and it was not. \(reason)",
+            dismissal: .untilDismissed
+        )
     }
 
     /// GitHub's verdict on this workspace's branch, from whichever of the two places has already

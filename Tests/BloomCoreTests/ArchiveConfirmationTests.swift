@@ -26,6 +26,23 @@ struct ArchiveConfirmationTests {
         )
     }
 
+    @Test("an archive an agent asked for says so, and the owner's own does not")
+    func requester() {
+        var request = ArchiveRequest(workspace: makeWorkspace(), report: WorkspaceSafetyReport())
+        let own = "The agent working in this workspace asked to archive it when its turn ended."
+        let other = "An agent asked to archive this workspace."
+
+        #expect(!request.message.contains(own))
+        #expect(!request.message.contains(other))
+
+        request.requester = .ownAgent
+        #expect(request.message.contains(own))
+
+        request.requester = .otherAgent
+        #expect(request.message.contains(other))
+        #expect(!request.message.contains(own))
+    }
+
     @Test("an unfinished check warns about unknown losses and allows archiving")
     func unfinishedCheck() {
         var request = ArchiveRequest(workspace: makeWorkspace(), report: WorkspaceSafetyReport())

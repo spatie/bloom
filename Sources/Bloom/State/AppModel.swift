@@ -446,7 +446,16 @@ final class AppModel {
     /// Takes the booking back, if there is one and this is the chat it was waiting on. Answers
     /// the review preference, or nil if this turn has no booking, so it cannot be acted on twice.
     func takeArchiveBooking(of id: WorkspaceID, endedIn sessionID: SessionID) -> Bool? {
-        guard let booking = archiveBookings[id], booking.sessionID == sessionID else { return nil }
+        guard let booking = archiveBookings[id] else { return nil }
+        guard booking.sessionID == sessionID else {
+            // Usually a crew member finishing before the chat that asked, which is not a fault, so
+            // a log line rather than a notice: it is what tells a booking still waiting apart from
+            // one that was never made when an archive the agent announced does not happen.
+            Log.archive.info(
+                "a turn ended in workspace \(id.rawValue, privacy: .public), whose archive waits on another chat"
+            )
+            return nil
+        }
         archiveBookings[id] = nil
         return booking.review
     }

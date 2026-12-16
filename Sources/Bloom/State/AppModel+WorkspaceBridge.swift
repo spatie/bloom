@@ -203,7 +203,7 @@ extension AppModel {
             return .refused("This workspace is no longer active. Refresh workspace_list.")
         }
         guard let sessionID = order.afterTurnOf else {
-            return await archiveForBridge(current, review: order.review)
+            return await archiveForBridge(current, review: order.review, requester: .otherAgent)
         }
         return bookArchiveForBridge(of: current, after: sessionID, review: order.review)
     }

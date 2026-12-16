@@ -369,8 +369,8 @@ confirmation when files or a failed safety check block the archive. The result s
 confirmation, with the files or check failure explained; nothing is removed until the owner
 confirms in Bloom. An unanswered confirmation is never replaced by a later bridge review. Answer
 it before requesting another review. Running agents and queued messages still refuse the call.
-For an agent's own workspace, the review preference is kept with the booking and the confirmation
-can only appear after the asking turn ends. Already archived workspaces are a no-op. This tool is not
+For an agent's own workspace, review is on unless the call passes `review: false`, the preference
+is kept with the booking, and the confirmation can only appear after the asking turn ends. Already archived workspaces are a no-op. This tool is not
 self-approved for either role: removing a worktree is a question a person answers, and `reveal` can
 show candidates before the owner chooses which to archive.
 
