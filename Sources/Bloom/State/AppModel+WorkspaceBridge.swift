@@ -583,7 +583,7 @@ extension AppModel {
 
         let controls: ComposerControls
         do {
-            let defaults = try await resolvedControls(for: repo)
+            let defaults = try await resolvedControls(for: repo, beside: model.activeSession)
             controls = try await chatControls(for: order, inheriting: defaults)
         } catch {
             return .refused(error.readableMessage)

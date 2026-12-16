@@ -326,11 +326,15 @@ extension AppModel {
     /// window agrees with one created from the sheet rather than falling back to the built-in.
     /// Repository settings first, then the Settings screen, then a machine-wide file. See
     /// `ComposerDefaults.resolve`.
-    func resolvedControls(for repo: Repo?) async throws -> ComposerControls {
+    ///
+    /// - Parameter sibling: the chat a new one opens beside, whose model wins over the last one
+    ///   picked anywhere in the app. Nil for a new workspace, which has no chat to follow.
+    func resolvedControls(for repo: Repo?, beside sibling: Session? = nil) async throws -> ComposerControls {
         guard let store else { return ComposerControls() }
 
         let appDefaults = await AppDefaults.loadForNewSessions(
-            from: store, models: ComposerModelCatalog.shared.models
+            from: store, models: ComposerModelCatalog.shared.models,
+            workspace: sibling.flatMap(LastModelChoice.init)
         )
         let loadedSettings = await Task.detached(priority: .userInitiated) {
             repo.map { SettingsLoader.load(repo: $0.path) } ?? RepoSettings()

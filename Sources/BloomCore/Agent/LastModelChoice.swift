@@ -31,6 +31,13 @@ public struct LastModelChoice: Codable, Equatable, Sendable {
         self.init(model: controls.model, effort: controls.effort, backend: controls.agentKind)
     }
 
+    /// What a chat already runs on, for a sibling opened beside it. Nil for a row with no model,
+    /// which says nothing about what anybody chose.
+    public init?(_ session: Session) {
+        guard !session.model.isEmpty else { return nil }
+        self.init(model: session.model, effort: session.effort, backend: session.agentKind)
+    }
+
     public static func load(from store: Store) async -> LastModelChoice? {
         guard let raw = try? await store.setting(key), let data = raw.data(using: .utf8) else {
             return nil
