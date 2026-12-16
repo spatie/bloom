@@ -138,6 +138,18 @@ public enum SlashCommandIndex {
             scope: .builtIn
         ),
         SlashCommand(
+            name: "reload-plugins",
+            detail: "Activate pending plugin changes in the current session",
+            kind: .command,
+            scope: .builtIn
+        ),
+        SlashCommand(
+            name: "reload-skills",
+            detail: "Pick up skills added or changed on disk during this session",
+            kind: .command,
+            scope: .builtIn
+        ),
+        SlashCommand(
             name: "review",
             detail: "Review a pull request",
             kind: .command,

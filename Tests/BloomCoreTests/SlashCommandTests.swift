@@ -557,6 +557,9 @@ struct SlashCommandTests {
         let names = Set(SlashCommandIndex.builtIns.map(\.name))
         #expect(names.contains("review"))
         #expect(names.contains("security-review"))
+        // Headless sessions accept both, and a managed plugin that updates mid chat needs them.
+        #expect(names.contains("reload-plugins"))
+        #expect(names.contains("reload-skills"))
         // Terminal interface commands would be offers that go nowhere.
         #expect(!names.contains("vim"))
         #expect(!names.contains("terminal-setup"))
