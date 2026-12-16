@@ -77,9 +77,9 @@ extension AppModel {
                 guard let self else { return .refused("Bloom is still starting up.") }
                 return await self.createChatForBridge(order, in: workspaceID)
             },
-            ChatCloseTool { [weak self] workspaceID, sessionID in
+            ChatCloseTool { [weak self] workspaceID, sessionID, isAskingChat in
                 guard let self else { return .refused("Bloom is still starting up.") }
-                return await self.closeChatForBridge(sessionID, in: workspaceID)
+                return await self.closeChatForBridge(sessionID, in: workspaceID, isAskingChat: isAskingChat)
             },
             ChatRenameTool { [weak self] workspaceID, sessionID, title in
                 guard let self else { return .refused("Bloom is still starting up.") }
@@ -611,9 +611,13 @@ extension AppModel {
 
     /// Closes only a settled chat and leaves at least one top-level conversation behind. Those
     /// two checks are what make this safe to self-approve: a bridge call cannot cut off work in
-    /// flight or leave a workspace with no handover destination. `closeSession` keeps the
-    /// transcript in Recently Closed and performs all runner, tab and bridge-token cleanup.
-    func closeChatForBridge(_ sessionID: SessionID, in workspaceID: WorkspaceID) async -> ChatCloseOutcome {
+    /// flight or leave a workspace with no handover destination. The asking chat's own close is
+    /// booked instead, and runs through here again with nothing excused once its turn has ended.
+    /// `closeSession` keeps the transcript in Recently Closed and performs all runner, tab and
+    /// bridge-token cleanup.
+    func closeChatForBridge(
+        _ sessionID: SessionID, in workspaceID: WorkspaceID, isAskingChat: Bool = false
+    ) async -> ChatCloseOutcome {
         guard let model = paneTarget(workspaceID) else {
             return .refused("That workspace is not open in Bloom any more, so no chat was closed.")
         }
@@ -623,20 +627,69 @@ extension AppModel {
         }) else {
             return .refused("That chat is not open in '\(model.workspace.name)' any more. Refresh chat_list.")
         }
-        if let refusal = BridgeChatClosure.refusal(
-            title: ChatListTool.title(of: session),
-            isRunning: model.isRunning(session),
-            otherTopLevelChats: TabSet.tabbable(model.sessions).count - 1
-        ) {
-            return .refused(refusal)
-        }
 
         let summary = bridgeSummary(session, in: model.workspace)
+        switch BridgeChatClosure.verdict(BridgeChatClosure.Request(
+            title: ChatListTool.title(of: session),
+            isRunning: model.isRunning(session),
+            isAskingChat: isAskingChat,
+            isTerminalChat: CenterTabStore.shared.terminal(for: session.id, in: workspaceID) != nil,
+            otherTopLevelChats: TabSet.tabbable(model.sessions).count - 1
+        )) {
+        case .refused(let refusal):
+            return .refused(refusal)
+        case .closeAfterTurn:
+            bookChatClose(session.id)
+            return .requested(summary)
+        case .closeNow:
+            break
+        }
+
         await model.closeSession(session)
         guard !model.sessions.contains(where: { $0.id == session.id }) else {
             return .refused("Bloom could not close that chat.")
         }
         return .closed(summary)
+    }
+
+    /// Runs a close the chat booked on itself, now that its turn has ended.
+    ///
+    /// Called after the drain, so a queued message has usually started the next turn already. The
+    /// close runs in its own task because it tears down the transcript whose event loop is calling
+    /// this, and is decided there against the state the drain left. See `BridgeChatClosure.atTurnEnd`.
+    func closeChatIfRequested(_ session: Session, wasStopped: Bool, failed: Bool = false) {
+        guard let workspaceID = session.workspaceID, takeChatCloseBooking(session.id) else { return }
+        Task {
+            guard let model = paneTarget(workspaceID), !isArchiving(workspaceID) else { return }
+            let chat = "'\(ChatListTool.title(of: session))' in \(model.workspace.name) asked to be closed when its turn ended."
+            switch await bookedClose(session.id, in: model, wasStopped: wasStopped, failed: failed) {
+            case .close:
+                guard case .refused(let reason) = await closeChatForBridge(session.id, in: workspaceID) else { return }
+                notice = BloomNotice(message: "\(chat) \(reason)", dismissal: .untilDismissed)
+            case .dropped(let reason):
+                notice = BloomNotice(message: "\(chat) \(reason)")
+            case .refused(let reason):
+                notice = BloomNotice(message: "\(chat) \(reason)", dismissal: .untilDismissed)
+            }
+        }
+    }
+
+    private func bookedClose(
+        _ sessionID: SessionID, in model: WorkspaceModel, wasStopped: Bool, failed: Bool
+    ) async -> BridgeChatClosure.BookedClose {
+        await model.reloadSessions()
+        let sessions = model.sessions
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .close }
+        let crewWorking = sessions.contains { $0.parentSessionID == sessionID && model.isRunning($0) }
+        let queued = (try? await store?.pendingDeliveries(sessionID: sessionID))?.isEmpty == false
+        return BridgeChatClosure.atTurnEnd(BridgeChatClosure.TurnEnd(
+            wasStopped: wasStopped,
+            failed: failed,
+            isAwaitingLimitResume: model.existingTranscript(for: sessionID)?.limitResumeWatch.isArmed == true,
+            isWorking: model.isRunning(session) || crewWorking,
+            hasQueuedMessages: queued,
+            otherTopLevelChats: TabSet.tabbable(sessions).count - 1
+        ))
     }
 
     /// Renames the row through the same column-only write the tab strip uses. The handler has

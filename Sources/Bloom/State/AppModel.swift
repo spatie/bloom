@@ -475,6 +475,18 @@ final class AppModel {
         return true
     }
 
+    /// Chats that asked `chat_close` to close themselves once their turn ends. Keyed by chat
+    /// because two chats in one workspace can each ask. See `AppModel.closeChatIfRequested`.
+    private var chatCloseBookings: Set<SessionID> = []
+
+    func bookChatClose(_ sessionID: SessionID) {
+        chatCloseBookings.insert(sessionID)
+    }
+
+    func takeChatCloseBooking(_ sessionID: SessionID) -> Bool {
+        chatCloseBookings.remove(sessionID) != nil
+    }
+
     /// Workspaces the owner has asked for whose worktree is still being cut.
     ///
     /// The mirror of `archivingWorkspaceIDs` above: that one takes a row away before the disk work

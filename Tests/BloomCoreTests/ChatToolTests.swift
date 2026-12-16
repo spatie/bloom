@@ -36,7 +36,7 @@ struct ChatToolTests {
     @Test("chat mutations are app-bound, available to both callers and self-approved")
     func mutationGates() {
         let create = ChatCreateTool { _, _ in .refused("unused") }
-        let close = ChatCloseTool { _, _ in .refused("unused") }
+        let close = ChatCloseTool { _, _, _ in .refused("unused") }
         let rename = ChatRenameTool { _, _, _ in .refused("unused") }
         let toolbox = BridgeToolbox(handlers: [create, close, rename])
 
@@ -327,13 +327,13 @@ struct ChatToolTests {
         crew.parentSessionID = current.id
         let member = try await store.upsert(crew)
         let recorder = ChatMutationRecorder(workspace: workspace)
-        let tool = ChatCloseTool { workspaceID, sessionID in
-            await recorder.close(workspaceID: workspaceID, sessionID: sessionID)
+        let tool = ChatCloseTool { workspaceID, sessionID, isAskingChat in
+            await recorder.close(workspaceID: workspaceID, sessionID: sessionID, isAskingChat: isAskingChat)
         }
 
         let closed = await tool.call(request(["chat": .string("Old chat")]), as: identity, store: store)
         #expect(!closed.isError, "\(closed.text)")
-        #expect(await recorder.closed == [.init(workspaceID: workspace.id, sessionID: other.id)])
+        #expect(await recorder.closed == [.init(workspaceID: workspace.id, sessionID: other.id, isAskingChat: false)])
 
         let crewResult = await tool.call(
             request(["chat": .string(member.id.rawValue)]), as: identity, store: store
@@ -352,7 +352,7 @@ struct ChatToolTests {
     func closeRefusal() async throws {
         let store = try makeTestStore("chat-close-refusal")
         let (_, current, identity) = try await seed(store)
-        let tool = ChatCloseTool { _, _ in .refused("That chat is still working.") }
+        let tool = ChatCloseTool { _, _, _ in .refused("That chat is still working.") }
 
         let result = await tool.call(
             request(["chat": .string(current.id.rawValue)]), as: identity, store: store
@@ -363,20 +363,110 @@ struct ChatToolTests {
 
     @Test("bridge close refuses work in flight and the last chat, but permits an idle neighbour")
     func closePolicy() {
-        let running = BridgeChatClosure.refusal(
-            title: "Claude", isRunning: true, otherTopLevelChats: 1
-        )
-        #expect(running?.contains("Claude") == true)
-        #expect(running?.contains("still working") == true)
+        let running = BridgeChatClosure.verdict(.init(title: "Claude", isRunning: true, otherTopLevelChats: 1))
+        guard case .refused(let busy) = running else {
+            Issue.record("a running neighbour was not refused: \(running)")
+            return
+        }
+        #expect(busy.contains("Claude"))
+        #expect(busy.contains("still working"))
 
-        let last = BridgeChatClosure.refusal(
-            title: "Claude", isRunning: false, otherTopLevelChats: 0
-        )
-        #expect(last?.contains("chat_create first") == true)
+        let last = BridgeChatClosure.verdict(.init(title: "Claude", isRunning: false, otherTopLevelChats: 0))
+        guard case .refused(let lastSentence) = last else {
+            Issue.record("the last chat was not refused: \(last)")
+            return
+        }
+        #expect(lastSentence.contains("chat_create first"))
 
-        #expect(BridgeChatClosure.refusal(
-            title: "Claude", isRunning: false, otherTopLevelChats: 1
-        ) == nil)
+        #expect(BridgeChatClosure.verdict(.init(title: "Claude", isRunning: false, otherTopLevelChats: 1)) == .closeNow)
+    }
+
+    @Test("the asking chat's own close waits for its turn, except as the last, a stopped or a terminal chat")
+    func closeOwnChatPolicy() {
+        func own(isRunning: Bool = true, isTerminalChat: Bool = false, others: Int = 1) -> BridgeChatClosure.Verdict {
+            BridgeChatClosure.verdict(.init(
+                title: "Current", isRunning: isRunning, isAskingChat: true,
+                isTerminalChat: isTerminalChat, otherTopLevelChats: others
+            ))
+        }
+        #expect(own() == .closeAfterTurn)
+
+        let refusals: [(BridgeChatClosure.Verdict, String)] = [
+            (own(others: 0), "workspace_archive"),
+            (own(isRunning: false), "stopped"),
+            (own(isTerminalChat: true), "terminal"),
+        ]
+        for (verdict, expected) in refusals {
+            guard case .refused(let sentence) = verdict else {
+                Issue.record("expected a refusal mentioning \(expected), got \(verdict)")
+                continue
+            }
+            #expect(sentence.contains(expected))
+        }
+    }
+
+    @Test("a booked close goes ahead only once nothing still needs the chat, and Stop is news")
+    func bookedCloseAtTurnEnd() {
+        #expect(BridgeChatClosure.atTurnEnd(.init(otherTopLevelChats: 1)) == .close)
+
+        guard case .dropped = BridgeChatClosure.atTurnEnd(.init(wasStopped: true, otherTopLevelChats: 1)) else {
+            Issue.record("Stop did not drop the booking")
+            return
+        }
+        let blockers: [BridgeChatClosure.TurnEnd] = [
+            .init(failed: true, otherTopLevelChats: 1),
+            .init(isAwaitingLimitResume: true, otherTopLevelChats: 1),
+            .init(isWorking: true, otherTopLevelChats: 1),
+            .init(hasQueuedMessages: true, otherTopLevelChats: 1),
+            .init(otherTopLevelChats: 0),
+        ]
+        for end in blockers {
+            guard case .refused(let reason) = BridgeChatClosure.atTurnEnd(end) else {
+                Issue.record("\(end) closed the chat")
+                continue
+            }
+            #expect(reason.contains("stays open"))
+        }
+    }
+
+    @Test("closing your own chat is flagged to the app and answered as requested, not closed")
+    func closeOwnChat() async throws {
+        let store = try makeTestStore("chat-close-own")
+        let (workspace, current, identity) = try await seed(store)
+        _ = try await store.upsert(Session(workspaceID: workspace.id, title: "Neighbour"))
+        let recorder = ChatMutationRecorder(workspace: workspace)
+        let tool = ChatCloseTool { workspaceID, sessionID, isAskingChat in
+            await recorder.close(workspaceID: workspaceID, sessionID: sessionID, isAskingChat: isAskingChat)
+        }
+
+        let result = await tool.call(request(["chat": .string(current.id.rawValue)]), as: identity, store: store)
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(await recorder.closed == [.init(workspaceID: workspace.id, sessionID: current.id, isAskingChat: true)])
+        let answer = try #require(JSONValue.parse(result.text)?.objectValue)
+        #expect(answer["chat_id"] == .string(current.id.rawValue))
+        let note = try #require(answer["note"]?.stringValue)
+        #expect(note.contains("requested, not done"))
+        #expect(note.contains("do not report the chat as closed"))
+    }
+
+    @Test("only the chat holding the token counts as asking, never the owner's client")
+    func closeAskingChatIdentity() async throws {
+        let store = try makeTestStore("chat-close-asking")
+        let (workspace, current, identity) = try await seed(store)
+        let neighbour = try await store.upsert(Session(workspaceID: workspace.id, title: "Neighbour"))
+        let recorder = ChatMutationRecorder(workspace: workspace)
+        let tool = ChatCloseTool { workspaceID, sessionID, isAskingChat in
+            await recorder.close(workspaceID: workspaceID, sessionID: sessionID, isAskingChat: isAskingChat)
+        }
+
+        _ = await tool.call(request(["chat": .string(neighbour.id.rawValue)]), as: identity, store: store)
+        _ = await tool.call(request([
+            "workspace": .string(workspace.id.rawValue),
+            "chat": .string(current.id.rawValue),
+        ]), as: .owner, store: store)
+
+        #expect(await recorder.closed.map(\.isAskingChat) == [false, false])
     }
 
     @Test("rename resolves another workspace's chat and returns the previous title")
@@ -714,6 +804,7 @@ private actor ChatMutationRecorder {
     struct CloseCall: Sendable, Equatable {
         var workspaceID: WorkspaceID
         var sessionID: SessionID
+        var isAskingChat: Bool
     }
 
     struct RenameCall: Sendable, Equatable {
@@ -746,9 +837,9 @@ private actor ChatMutationRecorder {
         ))
     }
 
-    func close(workspaceID: WorkspaceID, sessionID: SessionID) -> ChatCloseOutcome {
-        closed.append(.init(workspaceID: workspaceID, sessionID: sessionID))
-        return .closed(BridgeChatSummary(
+    func close(workspaceID: WorkspaceID, sessionID: SessionID, isAskingChat: Bool) -> ChatCloseOutcome {
+        closed.append(.init(workspaceID: workspaceID, sessionID: sessionID, isAskingChat: isAskingChat))
+        let summary = BridgeChatSummary(
             chatID: sessionID,
             title: "Closed",
             agent: .claudeCode,
@@ -758,7 +849,8 @@ private actor ChatMutationRecorder {
             interactionMode: .build,
             workspaceID: workspace.id,
             workspace: workspace.name
-        ))
+        )
+        return isAskingChat ? .requested(summary) : .closed(summary)
     }
 
     func rename(workspaceID: WorkspaceID, sessionID: SessionID, title: String) -> ChatRenameOutcome {
