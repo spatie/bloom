@@ -144,6 +144,12 @@ public enum BridgeToolApproval {
         // The same answer as a rename: one column, nothing on disk, and the row is still in the
         // sidebar under On hold. The way back is the same call with on_hold false.
         "workspace_hold",
+        // Unlike the quick prompt writes below: a row lands in the band in front of the reader,
+        // an agent cannot touch a row the owner wrote, and update and remove return the old row.
+        "reference_list",
+        "reference_add",
+        "reference_update",
+        "reference_remove",
         // The only one of the four quick prompt tools on this list, and the only one of them a
         // parent can call unattended. It reads the owner's own library and changes nothing in it,
         // so the ask would carry nothing for a person to weigh, and an unanswered ask on a read is

@@ -207,6 +207,10 @@ places: the listing, the dispatch and the gate.
 | `quick_prompt_create` | Write a new quick prompt into that library | ✓ | ✓ |
 | `quick_prompt_update` | Change one, field by field, leaving the fields it does not name alone | | ✓ |
 | `quick_prompt_delete` | Take one out of the library for good | | ✓ |
+| `reference_list` | The links this workspace's work keeps coming back to (task, merge request, staging address, documents, login pointers), each with its id, kind, title, address, detail and who wrote it. Fenced as data when an agent wrote any of them | ✓ | |
+| `reference_add` | Save one. The same link again updates that row rather than adding a second; a row the owner wrote is left as it is. Refused past forty per workspace, and for an address carrying a user name or password | ✓ | |
+| `reference_update` | Change one of those an agent saved, field by field. Answers with the row as it was. The owner's own rows are refused | ✓ | |
+| `reference_remove` | Take one an agent saved off the list. The row is kept as removed, so the owner can restore it and `reference_add` of the same address brings it back. The owner's own rows are refused | ✓ | |
 
 **A workspace another agent started gets the same column as any other.** The one tool it holds and
 cannot use is `workspace_start`: it is listed, because no role hides it any more, and the handler
@@ -326,6 +330,45 @@ rule the sidebar mark asks. A project's `workspaces` is therefore exactly how ma
 One number kept its old sense deliberately: `WorkspaceStartAllowance.running`, the ceiling of
 eight on the workspaces one agent has started, counts workspaces that are not archived and says so in its own
 doc comment. That is a brake on worktrees held open, not on turns in flight.
+
+### References: what a workspace keeps looking for
+
+A workspace's work keeps pointing at the same few things: its task, its merge request, the staging
+address, a document, where a login lives. `reference_*` is where an agent saves them so the next
+chat in the worktree starts by reading the list rather than searching. The owner sees them in a
+band above the composer.
+
+**Per workspace, and never per chat or per project.** A worktree is one branch and one merge
+request, and the chats held in it come and go. The table is `workspace_references`, a row of its
+own for the reason `workspace_notes` is one, and a reference carries a link and a title and never
+the state of what it links to: a stored "open" would outlive the merge.
+
+**The same link is one row.** `reference_add` of an address already saved updates that row, keyed
+by the address with case, a fragment and a trailing slash folded away, or by kind and title when
+there is no address.
+
+**Removing keeps the row aside.** `removed_at` and `removed_by` are set instead of deleting it, the
+band's list offers Restore, and `reference_add` of a removed link brings the same row back. The
+twenty most recently removed rows are kept per workspace and older ones are deleted for good. An
+agent's removal keeps the band up until the owner has opened the list, so removing the last
+reference cannot hide the way to restore it. The order is the owner's, set by dragging chips in the band; new rows go last.
+
+**An agent changes only what an agent wrote.** A row the owner typed, or edited in the band, is
+theirs: `reference_update` and `reference_remove` refuse it and `reference_add` leaves it alone. That
+is what lets the four be self-approved where `quick_prompt_create`, `_update` and `_delete` ask. A
+row lands in a band the reader is looking at, nothing the owner wrote by hand can be lost, and
+update and remove answer with the whole previous row so undoing one is a call.
+
+**`reference_list` fences what it returns** when any row's `source` is `agent`, with its own
+sentence in `BridgeUntrustedText.wrapStored`. A saved reference is text a model wrote in an earlier
+turn, read back in a later one, which is how an instruction would outlive the conversation that met
+it. It is not a defence, and nothing here stops a model that decides to obey it.
+
+**No secret belongs in one, and Bloom cannot enforce that.** The only thing it checks is an address
+carrying a user name or password. A password typed into `detail` is stored like any other sentence,
+and the only thing between it and the database, the transcript and the copy `make dev-db` makes is
+what each tool's description tells the agent. The way to keep a login here is the user name and a
+note of where the secret lives.
 
 ### Which tools need the app
 
@@ -875,7 +918,7 @@ So `BridgeToolApproval` names the tools Bloom answers for itself:
 
 | Self-approved | Not |
 | --- | --- |
-| `whoami`, `project_setup_guide`, `mail_send`, `mail_list`, `mail_read`, `workspace_start`, `pane_open`, `pane_split`, `pane_close`, `pane_rename`, `workspace_rename`, `workspace_hold`, `pane_list`, `workspace_tabs`, `workspace_tab_select`, `chat_list`, `chat_read`, `chat_create`, `chat_close`, `chat_rename`, `workspace_diff`, `browser_read`, `media_show`, `quick_prompt_list`, `reveal`, `agent_start`, `agent_say`, `agent_list`, `agent_stop`, `workspace_say`, `project_list`, `workspace_list` | everything else |
+| `whoami`, `project_setup_guide`, `mail_send`, `mail_list`, `mail_read`, `workspace_start`, `pane_open`, `pane_split`, `pane_close`, `pane_rename`, `workspace_rename`, `workspace_hold`, `pane_list`, `workspace_tabs`, `workspace_tab_select`, `chat_list`, `chat_read`, `chat_create`, `chat_close`, `chat_rename`, `workspace_diff`, `browser_read`, `media_show`, `quick_prompt_list`, `reveal`, `agent_start`, `agent_say`, `agent_list`, `agent_stop`, `workspace_say`, `project_list`, `workspace_list`, `reference_list`, `reference_add`, `reference_update`, `reference_remove` | everything else |
 
 It is a list rather than "anything with our prefix", so a tool added later is opted in by somebody
 thinking about it rather than by inheriting a decision made before it existed.

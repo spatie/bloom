@@ -1085,6 +1085,28 @@ extension Store {
                     try db.execute("ALTER TABLE workspaces ADD COLUMN on_hold_at REAL;")
                 }
             },
+
+            // Links a workspace's work keeps pointing at. See `WorkspaceReference`. Its own table,
+            // like `workspace_notes`, so an agent's write cannot race the workspace row's writers.
+            sql("""
+            CREATE TABLE IF NOT EXISTS workspace_references (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL,
+                url TEXT,
+                detail TEXT NOT NULL DEFAULT '',
+                dedup_key TEXT NOT NULL,
+                source TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                removed_at REAL,
+                removed_by TEXT,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS workspace_references_key
+                ON workspace_references(workspace_id, dedup_key);
+            """),
         ]
 
         let current = Int(try db.readUserVersion())

@@ -115,6 +115,13 @@ public struct ModelPresetID: Identifier {
     public init(_ rawValue: String) { self.rawValue = rawValue }
 }
 
+/// One saved reference on a workspace: a task, a merge request, a link somebody keeps looking for.
+/// See `WorkspaceReference`.
+public struct WorkspaceReferenceID: Identifier {
+    public let rawValue: String
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+}
+
 /// A message somebody has asked for that has not gone to the agent yet. See `Delivery`.
 public struct DeliveryID: Identifier {
     public let rawValue: String
