@@ -306,6 +306,7 @@ struct AgentQuestionCard: View {
                             SecureField("Your answer", text: answer)
                         } else {
                             TextField("Your answer", text: answer, axis: .vertical)
+                                .shiftReturnInsertsLineBreak()
                         }
                     }
                     .textFieldStyle(.roundedBorder)
@@ -330,8 +331,9 @@ struct AgentQuestionCard: View {
                     // answer goes and reaching for the mouse to finish a sentence is not how a Mac
                     // works. "Send answer" carries `.defaultAction`, but this field is on a vertical
                     // axis so that a long answer wraps, and a vertical `TextField` takes Return for a
-                    // newline before the default button ever sees it. Shift-Return still makes one,
-                    // which is the pairing every composer in this app already uses.
+                    // newline before the default button ever sees it. Shift-Return makes one,
+                    // which is the pairing every composer in this app already uses
+                    // (`shiftReturnInsertsLineBreak`).
                     .onKeyPress(keys: [.return]) { press in
                         guard press.modifiers.isEmpty, isComplete else { return .ignored }
                         send()

@@ -369,6 +369,7 @@ struct PermissionAskRowView: View {
                 .font(Typo.label)
                 .lineLimit(1...4)
                 .focused($isReasonFocused)
+                .shiftReturnInsertsLineBreak()
                 .onSubmit { onAnswer(.deny(message: reason, endsTurn: false)) }
 
             // The same two gaps as the row this replaces, for the same reason: the two denials do
