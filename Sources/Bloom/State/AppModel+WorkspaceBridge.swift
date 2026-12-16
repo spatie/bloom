@@ -816,6 +816,7 @@ extension AppModel {
             switch await closeChatForBridge(sessionID, in: workspaceID) {
             case .refused(let sentence): return .refused(sentence)
             case .closed(let chat): return .opened("Closed the chat '\(chat.title)'. It is in Recently Closed.")
+            case .requested(let chat): return .opened("The chat '\(chat.title)' closes when its turn ends.")
             }
 
         case let .closeTab(.tool(id), kind):
