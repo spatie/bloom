@@ -28,11 +28,16 @@ public struct WorkspaceArchiveOrder: Sendable, Hashable {
     public let afterTurnOf: SessionID?
     /// Offer Bloom's normal confirmation when files prevent an automatic archive.
     public let review: Bool
+    /// Why the caller wants it gone, in its own words. See `ArchiveReason`.
+    public let reason: String?
 
-    public init(workspace: Workspace, afterTurnOf: SessionID?, review: Bool = false) {
+    public init(
+        workspace: Workspace, afterTurnOf: SessionID?, review: Bool = false, reason: String? = nil
+    ) {
         self.workspace = workspace
         self.afterTurnOf = afterTurnOf
         self.review = review
+        self.reason = reason
     }
 }
 
@@ -126,6 +131,12 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
             A result awaiting confirmation is not an archive: stop and let the owner answer before \
             requesting another review. There is no force option and no way to delete the branch. \
             Do not discard files just to make this tool succeed. An already archived workspace is a no-op.
+
+            Pass 'reason' with one sentence saying why the workspace can go, such as that the \
+            task is done and merged, or that the owner asked for it. Bloom shows it to the owner in \
+            the archived workspace and in a notice, because the archive happens after you have \
+            stopped talking and they would otherwise find it gone with no explanation. Say what \
+            is true: do not claim the owner asked unless they did.
             """,
         inputSchema: .object([
             "type": .string("object"),
@@ -145,6 +156,14 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
                         "Offer an archive confirmation in Bloom if safety checks block the archive. "
                             + "A blocked archive removes nothing until the owner confirms. Defaults to "
                             + "true when archiving your own workspace and false otherwise."
+                    ),
+                ]),
+                "reason": .object([
+                    "type": .string("string"),
+                    "description": .string(
+                        "One sentence for the owner saying why this workspace is being archived, "
+                            + "for example that the task is finished and merged, or that the owner "
+                            + "asked for it. At most \(ArchiveReason.maxLength) characters."
                     ),
                 ]),
             ]),
@@ -176,7 +195,16 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
         // that would not happen, with no way to say "go ahead" short of archiving by hand. Nothing
         // is lost either way, because the confirmation is the owner's to answer.
         let review = request.param("review")?.boolValue ?? (asking != nil)
-        switch await archive(WorkspaceArchiveOrder(workspace: workspace, afterTurnOf: asking, review: review)) {
+        let reason: String?
+        switch ArchiveReason.parse(request.param("reason")) {
+        case .refused(let sentence): return .failure(sentence)
+        case .given(let sentence): reason = sentence
+        case .absent: reason = nil
+        }
+        let order = WorkspaceArchiveOrder(
+            workspace: workspace, afterTurnOf: asking, review: review, reason: reason
+        )
+        switch await archive(order) {
         case .archived:
             return BridgeToolResult(text: "Archived '\(workspace.name)'. Its branch, notes and chat history were kept.")
         case .requested:
@@ -200,6 +228,10 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
             return .failure("The archive request was refused. \(reason)\(nextStep)")
         }
     }
+
+    /// Arguments that say how to archive rather than which workspace, so naming one of them does
+    /// not make the call about a workspace other than the caller's own.
+    private static let optionalArguments: Set<String> = ["review", "reason"]
 
     /// Which workspace this call is about, and whose turn it is being made from.
     private enum Subject {
@@ -228,7 +260,7 @@ public struct WorkspaceArchiveTool: BridgeToolHandling {
         if let review = arguments["review"], review.boolValue == nil {
             return .refused("'review' must be a boolean. Nothing was archived.")
         }
-        let subjectArguments = arguments.filter { $0.key != "review" }
+        let subjectArguments = arguments.filter { !Self.optionalArguments.contains($0.key) }
 
         guard identity.role == .owner else {
             guard let workspaceID = identity.workspaceID, let sessionID = identity.sessionID else {

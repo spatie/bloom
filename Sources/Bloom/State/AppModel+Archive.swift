@@ -27,6 +27,7 @@ struct ScriptFailureRequest: Identifiable, Equatable {
     let report: WorkspaceSafetyReport?
     let hazards: ArchiveHazards
     let failure: ArchiveScriptFailure
+    let reason: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
@@ -185,7 +186,8 @@ extension AppModel {
         alwaysConfirm: Bool = false,
         allowsConfirmation: Bool = true,
         presentConfirmation: ((ArchiveRequest) -> Void)? = nil,
-        confirmationSurvivesDeparture: Bool = false
+        confirmationSurvivesDeparture: Bool = false,
+        reason: String? = nil
     ) async -> WorkspaceArchiveOutcome {
         guard let manager, let repo = repo(for: workspace) else {
             Log.archive.error(
@@ -211,6 +213,7 @@ extension AppModel {
                 workspace: workspace, report: WorkspaceSafetyReport(),
                 deleteBranch: deleteBranch, hazards: hazards
             )
+            request.reason = reason
             request.isChecking = true
             offerArchiveConfirmation(request, present: presentConfirmation)
             return .confirmationRequired("Confirm this archive in Bloom.")
@@ -233,13 +236,14 @@ extension AppModel {
                 path: workspace.path,
                 baseBranch: workspace.baseBranch
             )
-            let request = ArchiveRequest(
+            var request = ArchiveRequest(
                 workspace: workspace,
                 report: WorkspaceSafetyReport(),
                 deleteBranch: deleteBranch,
                 problem: "Bloom could not check this workspace for unsaved work. \(trouble.sentence)",
                 hazards: hazards
             )
+            request.reason = reason
             if allowsConfirmation {
                 offerArchiveConfirmation(request, present: presentConfirmation)
                 return .confirmationRequired(archiveRefusal(request))
@@ -255,9 +259,10 @@ extension AppModel {
         )
 
         guard isSafe, !hazards.isAgentRunning, !alwaysConfirm else {
-            let request = ArchiveRequest(
+            var request = ArchiveRequest(
                 workspace: workspace, report: report, deleteBranch: deleteBranch, hazards: hazards
             )
+            request.reason = reason
             if allowsConfirmation {
                 offerArchiveConfirmation(request, present: presentConfirmation)
                 return .confirmationRequired(archiveRefusal(request))
@@ -274,14 +279,15 @@ extension AppModel {
             hazards: hazards,
             allowsConfirmation: allowsConfirmation,
             presentConfirmation: presentConfirmation,
-            confirmationSurvivesDeparture: confirmationSurvivesDeparture
+            confirmationSurvivesDeparture: confirmationSurvivesDeparture,
+            reason: reason
         )
     }
 
     /// A bridge review must not replace a question the owner has not answered. Check again in
     /// the callback because another archive can offer a confirmation while Git is inspecting this one.
     func archiveForBridge(
-        _ workspace: Workspace, review: Bool, requester: ArchiveRequester
+        _ workspace: Workspace, review: Bool, requester: ArchiveRequester, reason: String? = nil
     ) async -> WorkspaceArchiveOutcome {
         var offeredConfirmation = false
         let outcome = await archive(
@@ -294,7 +300,8 @@ extension AppModel {
                     offeredConfirmation = true
                 }
             },
-            confirmationSurvivesDeparture: true
+            confirmationSurvivesDeparture: true,
+            reason: reason
         )
         if case .confirmationRequired = outcome, !offeredConfirmation {
             return .refused("Another archive confirmation is open in Bloom. Answer it, then retry this archive.")
@@ -309,9 +316,9 @@ extension AppModel {
     /// a file, so archiving now would kill the turn that is waiting for this answer and leave the
     /// tool result going nowhere. See `WorkspaceArchiveTool` for the rest of that argument.
     func bookArchiveForBridge(
-        of workspace: Workspace, after sessionID: SessionID, review: Bool = false
+        of workspace: Workspace, after sessionID: SessionID, review: Bool = false, reason: String? = nil
     ) -> WorkspaceArchiveOutcome {
-        bookArchive(of: workspace.id, after: sessionID, review: review)
+        bookArchive(of: workspace.id, after: sessionID, review: review, reason: reason)
         Log.archive.info(
             "\(workspace.name, privacy: .public) is booked to be archived when its agent's turn ends"
         )
@@ -341,7 +348,7 @@ extension AppModel {
     func archiveIfRequested(
         _ workspace: Workspace, endedIn sessionID: SessionID, wasStopped: Bool = false
     ) async {
-        guard let review = takeArchiveBooking(of: workspace.id, endedIn: sessionID) else { return }
+        guard let booking = takeArchiveBooking(of: workspace.id, endedIn: sessionID) else { return }
         guard let store else {
             refuseBookedArchive(of: workspace, because: "Bloom had no database to check it against.")
             return
@@ -365,7 +372,10 @@ extension AppModel {
             return
         }
 
-        switch await archiveForBridge(workspace, review: review, requester: .ownAgent) {
+        let outcome = await archiveForBridge(
+            workspace, review: booking.review, requester: .ownAgent, reason: booking.reason
+        )
+        switch outcome {
         case .archived, .requested, .confirmationRequired:
             break
         case .refused(let reason):
@@ -433,7 +443,8 @@ extension AppModel {
             force: true,
             report: request.problem == nil && !request.isChecking ? request.report : nil,
             hazards: request.hazards,
-            presentConfirmation: presentConfirmation
+            presentConfirmation: presentConfirmation,
+            reason: request.reason
         )
     }
 
@@ -446,7 +457,8 @@ extension AppModel {
         force: Bool,
         report: WorkspaceSafetyReport?,
         hazards: ArchiveHazards,
-        allowsConfirmation: Bool
+        allowsConfirmation: Bool,
+        reason: String?
     ) -> WorkspaceArchiveOutcome {
         guard let failure = ArchiveScriptFailure(error, workspaceName: workspace.name) else {
             return .refused(error.readableMessage)
@@ -454,7 +466,7 @@ extension AppModel {
         if allowsConfirmation {
             pendingScriptFailure = ScriptFailureRequest(
                 workspace: workspace, deleteBranch: deleteBranch, force: force,
-                report: report, hazards: hazards, failure: failure
+                report: report, hazards: hazards, failure: failure, reason: reason
             )
         } else {
             alert = BloomAlert(title: failure.title, message: failure.message)
@@ -484,7 +496,8 @@ extension AppModel {
             report: request.report,
             hazards: request.hazards,
             skipArchiveScript: skipArchiveScript,
-            presentConfirmation: nil
+            presentConfirmation: nil,
+            reason: request.reason
         )
     }
 
@@ -536,7 +549,8 @@ extension AppModel {
         skipArchiveScript: Bool = false,
         allowsConfirmation: Bool = true,
         presentConfirmation: ((ArchiveRequest) -> Void)?,
-        confirmationSurvivesDeparture: Bool = false
+        confirmationSurvivesDeparture: Bool = false,
+        reason: String? = nil
     ) async -> WorkspaceArchiveOutcome {
         guard let manager else {
             Log.archive.error(
@@ -591,7 +605,9 @@ extension AppModel {
         let departure = ArchiveNavigation.destination(leaving: selection, archiving: workspace.id)
         if let departure { selection = departure }
 
-        var facts = archiveFacts(of: workspace, in: repo, skipArchiveScript: skipArchiveScript)
+        var facts = archiveFacts(
+            of: workspace, in: repo, skipArchiveScript: skipArchiveScript, reason: reason
+        )
         do {
             try await manager.archive(
                 workspace: workspace,
@@ -636,6 +652,8 @@ extension AppModel {
                 )
             } else if let stopped = BackgroundWork.archived(workspace.name, stopping: stoppedCommands) {
                 notice = BloomNotice(message: stopped)
+            } else if let reason {
+                notice = BloomNotice(message: ArchiveReason.notice(workspace: workspace.name, reason: reason))
             }
             Log.archive.info("archived \(workspace.name, privacy: .public)")
             return .archived
@@ -648,7 +666,8 @@ extension AppModel {
                 )
                 return reportScriptFailure(
                     error, workspace: workspace, deleteBranch: deleteBranch, force: force,
-                    report: report, hazards: hazards, allowsConfirmation: allowsConfirmation
+                    report: report, hazards: hazards, allowsConfirmation: allowsConfirmation,
+                    reason: reason
                 )
             case .unsafeToArchive(let fresh):
                 Log.archive.notice(
@@ -664,9 +683,10 @@ extension AppModel {
                 // animate out of belongs, which is what `RootView` says it is for. Bridge review
                 // presenters belong to the app model, so they survive the departure and must still
                 // get the callback to avoid replacing another unanswered confirmation.
-                let request = ArchiveRequest(
+                var request = ArchiveRequest(
                     workspace: workspace, report: fresh, deleteBranch: deleteBranch, hazards: hazards
                 )
+                request.reason = reason
                 if allowsConfirmation {
                     offerArchiveConfirmation(
                         request,

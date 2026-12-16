@@ -407,6 +407,9 @@ brings an existing tab forward and will not make one on the way, which is what k
 terminal" from forking a second terminal.
 
 `workspace_archive` runs the app's normal archive lifecycle, including the project archive script.
+An optional `reason` (one sentence, at most 400 characters) says why the caller wants it gone. It
+travels with a booked archive, an owner confirmation and a failed archive script's retry, and
+ends up in the `.notice` row the transcript gets and in the notice shown when the archive lands.
 The worktree is removed; the branch, notes and chat history are kept. Running agents, queued
 messages, uncommitted work, local files at risk and failed safety checks refuse the call. There is
 no force or branch-deletion argument. Pass `review: true` to offer Bloom's normal archive

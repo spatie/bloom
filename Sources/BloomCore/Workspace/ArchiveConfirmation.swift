@@ -94,6 +94,9 @@ public struct ArchiveRequest: Identifiable, Sendable {
     public var hazards: ArchiveHazards
     /// The agent that asked, or nil when the owner did. See `ArchiveRequester`.
     public var requester: ArchiveRequester?
+    /// What that agent said when it asked, carried so that an archive offered to the owner and
+    /// confirmed later still says why. See `ArchiveReason`.
+    public var reason: String?
 
     public init(
         workspace: Workspace,
