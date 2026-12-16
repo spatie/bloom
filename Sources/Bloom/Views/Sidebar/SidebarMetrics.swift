@@ -82,23 +82,6 @@ enum SidebarMetrics {
     /// reaching towards the name.
     static let rowButton: CGFloat = 20
 
-    /// The room the list leaves above and below a row's content, which a `frame(minHeight:)` on
-    /// the row does not include. Measured: a minimum of 40 points drew rows 48 points apart.
-    static let listRowVerticalInsets: CGFloat = 8
-
-    /// How far apart the rows of On hold are, workspaces and conversations alike.
-    ///
-    /// A held workspace names its project above its own name, which is about 41 points apart in
-    /// the real list, where a conversation is 32. `SidebarOnHoldGap` multiplies a row count by a
-    /// single row height, so mixed rows put the heading in the wrong place until one of each had
-    /// been seen. One pitch above the tallest makes them agree, and lets the gap know it before the
-    /// section has ever been open. It has to stay above the workspace row's own height, or the
-    /// minimum decides nothing and the two kinds differ again.
-    static let heldRowPitch: CGFloat = 42
-
-    /// What a held row is given as a minimum, so that its pitch comes out at `heldRowPitch`.
-    static var heldRowMinimumHeight: CGFloat { heldRowPitch - listRowVerticalInsets }
-
     /// How far a hidden project's header is played down when the owner has asked to see the
     /// hidden ones.
     ///

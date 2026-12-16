@@ -31,31 +31,20 @@ import BloomCore
 /// the same reason `SidebarWorkspaceRow` keeps `WorkspaceRow` a pure function of its inputs.
 struct PendingWorkspaceRow: View {
     var pending: PendingWorkspace
-    /// The project this workspace is being cut in, which VoiceOver is always told, as it is by the
-    /// stored row that replaces this one.
-    var projectName: String?
-    /// Whether the name is also drawn, above the workspace's own, because this row opens a run of
-    /// one project's rows. Asked of the same rule as a stored row, and in place the swap does not
-    /// change the row's height. See `StatusProjectLabelling.namedRows`.
-    var showsProjectName = false
 
     @Environment(\.sidebarRowIndent) private var rowIndent
 
     var body: some View {
         Label {
             HStack(spacing: Metrics.spacing) {
-                VStack(alignment: .leading, spacing: 0) {
-                    if showsProjectName, let projectName { SidebarProjectLabel(name: projectName) }
-                    Text(pending.name)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        // A shade back from a workspace row's name, which is the one thing that
-                        // says this row is not yet something you can go to. Not far back: it is
-                        // the name the workspace is about to have, the reader chose it a second
-                        // ago, and a row faded to a placeholder grey would read as disabled
-                        // rather than as arriving.
-                        .foregroundStyle(Palette.textSecondary)
-                }
+                Text(pending.name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    // A shade back from a workspace row's name, which is the one thing that says
+                    // this row is not yet something you can go to. Not far back: it is the name
+                    // the workspace is about to have, the reader chose it a second ago, and a row
+                    // faded to a placeholder grey would read as disabled rather than as arriving.
+                    .foregroundStyle(Palette.textSecondary)
 
                 Spacer(minLength: 0)
             }
@@ -68,9 +57,7 @@ struct PendingWorkspaceRow: View {
         // a second label so a screen reader says the name and then what is happening to it.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(pending.name))
-        // Spoken here whether or not it is drawn: the drawn label is hidden from VoiceOver, and the
-        // stored row that replaces this one says its project either way.
-        .accessibilityValue(Text(projectName.map { "Creating, in \($0)" } ?? "Creating"))
+        .accessibilityValue(Text("Creating"))
         .help("Creating this workspace")
     }
 }
