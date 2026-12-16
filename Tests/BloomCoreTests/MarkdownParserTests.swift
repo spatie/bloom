@@ -213,6 +213,26 @@ struct MarkdownParserTests {
         ])
     }
 
+    @Test("a separator of single dashes between pipes makes a table")
+    func tableSingleDashSeparator() {
+        let blocks = MarkdownParser.parse("| a | b |\n| - | - |\n| 1 | 2 |")
+        #expect(blocks == [
+            .table(
+                headers: [[.text("a")], [.text("b")]],
+                rows: [[[.text("1")], [.text("2")]]],
+                alignments: [.leading, .leading]
+            ),
+        ])
+    }
+
+    @Test("a short separator without border pipes is still a paragraph")
+    func tableShortSeparatorNeedsBorders() {
+        guard case .paragraph? = MarkdownParser.parse("a | b\n- | -\n1 | 2").first else {
+            Issue.record("expected a paragraph")
+            return
+        }
+    }
+
     @Test("colons in the separator set the alignment")
     func tableAlignment() {
         guard case let .table(_, _, alignments)? = MarkdownParser.parse("| a | b | c |\n| :-- | :-: | --: |\n| 1 | 2 | 3 |").first else {
