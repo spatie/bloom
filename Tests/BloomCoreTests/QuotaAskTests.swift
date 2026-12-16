@@ -120,6 +120,21 @@ struct QuotaMergeTests {
         #expect(QuotaMerge.resolve(stale, against: known).fraction == 0.5)
     }
 
+    /// A poll asked before a turn hit the wall can answer after the wall's event and be stamped
+    /// later. Usage never falls within one window, so its lower figure must not reopen the wall.
+    @Test func aLowerFigureForTheSameWindowDoesNotReopenAWall() {
+        let wall = quota(.claudeCode, .named("five_hour"), .fraction(1), resetsAt: reset, observedAt: now + 2)
+        let latePoll = quota(.claudeCode, .named("five_hour"), .fraction(0.95), resetsAt: reset + 0.415, observedAt: now + 3)
+        let nextWindow = quota(.claudeCode, .named("five_hour"), .fraction(0.02), resetsAt: reset + 18_000, observedAt: now + 4)
+
+        #expect(QuotaMerge.resolve(latePoll, against: wall).fraction == 1)
+        #expect(QuotaMerge.resolve(nextWindow, against: wall).fraction == 0.02)
+
+        let codexWall = quota(.codex, week, .fraction(1), resetsAt: reset, observedAt: now + 2)
+        let codexRefilled = quota(.codex, week, .fraction(0), resetsAt: reset, observedAt: now + 3)
+        #expect(QuotaMerge.resolve(codexRefilled, against: codexWall).fraction == 0)
+    }
+
     @Test func takesAWindowNobodyHasSeenAsItStands() {
         let fresh = quota(.codex, week, .fraction(0.2), resetsAt: reset)
         #expect(QuotaMerge.resolve(fresh, against: nil) == fresh)

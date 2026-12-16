@@ -402,6 +402,9 @@ final class TranscriptModel {
     private var dispatchingDeliveryID: DeliveryID?
     private var activeInteractionMode: InteractionMode?
     private var runner: (any SessionRunner)?
+    /// The login this chat's turns run on, for routing what they report about allowances. `nil`
+    /// until known: set when a runner is made, or looked up when a report or a resume needs it.
+    @ObservationIgnored private var quotaOwner: QuotaOwner?
     @ObservationIgnored private var idleEvictionTask: Task<Void, Never>?
 
     func codexSubagentTranscript(for id: SubagentID) async -> SubagentTranscript? {
@@ -900,9 +903,16 @@ final class TranscriptModel {
     func continueAfterLimitResets(hitAt: Date, notBefore: Date? = nil) {
         app.changedLimitResumes.insert(session.id)
         let resume = LimitResume(provider: session.agentKind, hitAt: hitAt, notBefore: notBefore)
+        // Armed at launch, before any runner, the login is not known yet. Until it is, no
+        // windows are read, which keeps the resume checking rather than sending into a login
+        // whose allowance it has not seen.
+        if quotaOwner == nil { Task { _ = await resolvedQuotaOwner() } }
         limitResumeWatch.arm(
             resume,
-            quotas: { [unowned app] in app.quotas },
+            quotas: { [weak self, unowned app] in
+                guard let owner = self?.quotaOwner else { return [] }
+                return app.quotas(for: owner)
+            },
             refresh: { [unowned app] in await app.refreshQuotas(after: QuotaPollSchedule.onDemandFloor) },
             remember: { [weak self] learned in
                 guard let self, session.workspaceID != nil else { return }
@@ -915,6 +925,30 @@ final class TranscriptModel {
                 if await !submit(LimitResume.prompt) { isLimitResumeTurn = false }
             }
         )
+    }
+
+    /// A provider's allowance report, written to the login that ran this chat. A report whose login
+    /// cannot be read is dropped: writing it to the system account is the bug `QuotaOwner` records.
+    private func recordQuotaReport(_ raw: Data) async {
+        guard let owner = await resolvedQuotaOwner() else { return }
+        await app.recordQuotas(AgentQuotaAdapters.quotas(fromRateLimitEvent: raw), owner: owner)
+    }
+
+    private func resolvedQuotaOwner() async -> QuotaOwner? {
+        if let quotaOwner { return quotaOwner }
+        guard let store else { return nil }
+        // Not `try?`: it would flatten the `nil` that means the system login into a failure.
+        // A report or a saved resume only follows a launch, so the chat is normally bound
+        // already; otherwise this binds it as a launch would.
+        let profile: AgentAccountProfile?
+        do {
+            profile = try await store.accountForLaunch(session: session)
+        } catch {
+            return nil
+        }
+        // Read again after the await: a runner made meanwhile knows the login for certain.
+        if quotaOwner == nil { quotaOwner = QuotaOwner(profile) }
+        return quotaOwner
     }
 
     /// Cancel under the turn, and anything said to the chat. Closing also deletes the wait;
@@ -1685,6 +1719,7 @@ final class TranscriptModel {
         } catch {
             return nil
         }
+        quotaOwner = QuotaOwner(profile)
         let bridge = workspace.map { app.bridge?.register(session: session, workspace: $0) }
             ?? app.bridge?.register(askSession: session)
         let runner = Self.makeRunner(
@@ -1926,7 +1961,7 @@ final class TranscriptModel {
         thinkingTokens = recovery.thinkingTokens
         if let status = recovery.status { await handle(.status(status)) }
         if let retry = recovery.retry { absorb(retry) }
-        if let quota = recovery.quota { await app.recordQuotas(AgentQuotaAdapters.quotas(fromRateLimitEvent: quota)) }
+        if let quota = recovery.quota { await recordQuotaReport(quota) }
         if isAwaitingPermission { statusLabel = "Waiting on you" }
     }
 
@@ -2159,7 +2194,7 @@ final class TranscriptModel {
             // Both backends converge on this one event, and until now it landed here and stopped.
             // The adapters recognise their own payload and decline the rest, so this one line
             // serves every backend that publishes an allowance and every backend that does not.
-            await app.recordQuotas(AgentQuotaAdapters.quotas(fromRateLimitEvent: raw))
+            await recordQuotaReport(raw)
 
         case .subagent(let signal):
             subagents.apply(signal)
