@@ -1920,6 +1920,8 @@ final class TranscriptModel {
     }
 
     private func finishPresentationTurn(_ result: AgentResult) async {
+        // Read before a steer clears it, so a booked chat_close hears that the owner stopped the turn.
+        let stoppedByHand = wasStoppedByHand
         if let steered = steering {
             steering = nil
             wasStoppedByHand = false
@@ -1932,7 +1934,7 @@ final class TranscriptModel {
                 WorkspaceTurnEnding.ofResult(result, stoppedByOwner: wasStoppedByHand), in: session
             )
         }
-        app.closeChatIfRequested(session, wasStopped: wasStoppedByHand)
+        app.closeChatIfRequested(session, wasStopped: stoppedByHand)
     }
 
     private func reportPendingPermissionAsk() async {
@@ -2140,6 +2142,8 @@ final class TranscriptModel {
             // as it was. Stop's own answer is not here at all, because it has already run: the
             // queue was handed back to the composer on the frame the button was pressed.
             history.isFinalisingTurn = false
+            // Read before a steer clears it, so a booked chat_close hears that the owner stopped the turn.
+            let stoppedByHand = wasStoppedByHand
             if !isReconcilingPresentation, let steered = steering {
                 steering = nil
                 wasStoppedByHand = false
@@ -2165,7 +2169,7 @@ final class TranscriptModel {
                 )
             }
             if !isReconcilingPresentation {
-                app.closeChatIfRequested(session, wasStopped: wasStoppedByHand)
+                app.closeChatIfRequested(session, wasStopped: stoppedByHand)
             }
 
         case .permissionAsk:
