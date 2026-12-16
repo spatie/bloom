@@ -278,6 +278,15 @@ extension Store {
         try db.run("DELETE FROM workspaces WHERE id = ?", [.text(id)])
     }
 
+    /// Message count and payload bytes per workspace. See `archivedFootprints` for the index it
+    /// has to stay answerable from.
+    static let transcriptSizesSQL = """
+        SELECT s.workspace_id AS wid, COUNT(m.id) AS n,
+               COALESCE(SUM(LENGTH(m.payload)), 0) AS bytes
+        FROM messages m JOIN sessions s ON s.id = m.session_id
+        GROUP BY s.workspace_id
+        """
+
     /// Every archived workspace, with what it still holds measured out of the database.
     ///
     /// Six aggregates rather than one join. A workspace with three chats and eight thousand
@@ -286,10 +295,11 @@ extension Store {
     /// multiplied by a transcript. Each query here groups on its own table and the results are
     /// merged in Swift, so a workspace with no messages, no comments and no note is still a row.
     ///
-    /// `LENGTH()` on a blob column costs nothing: SQLite reads the size out of the record header
-    /// and never touches the overflow pages the payload actually lives on. That is what makes
-    /// measuring a 500 MB transcript table cheap enough to do every time the screen opens, rather
-    /// than a number cached somewhere and quietly wrong.
+    /// The message sizes come from `messages_session_size`, which holds `length(payload)`, so the
+    /// sum never reads the table. Reading it is not cheap even though `LENGTH()` skips overflow
+    /// pages: every row still has to be visited, and on a 5.4 GB database that was seconds of
+    /// this actor answering nothing. Keep the expression here identical to the index's, or
+    /// SQLite stops using it.
     public func archivedFootprints() throws -> [ArchivedWorkspaceFootprint] {
         let rows = try db.query("""
             SELECT w.*, r.name AS repo_name
@@ -305,12 +315,7 @@ extension Store {
         }
 
         var messages: [String: (count: Int, bytes: Int)] = [:]
-        for row in try db.query("""
-            SELECT s.workspace_id AS wid, COUNT(m.id) AS n,
-                   COALESCE(SUM(LENGTH(m.payload)), 0) AS bytes
-            FROM messages m JOIN sessions s ON s.id = m.session_id
-            GROUP BY s.workspace_id
-            """) {
+        for row in try db.query(Self.transcriptSizesSQL) {
             messages[row.string("wid") ?? ""] = (Int(row.int("n") ?? 0), Int(row.int("bytes") ?? 0))
         }
 

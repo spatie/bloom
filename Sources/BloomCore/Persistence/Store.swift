@@ -127,6 +127,9 @@ public actor Store {
         self.path = path
         self.db = try SQLiteDatabase(path: path)
         try Self.migrate(db)
+        // A full disk or a busy file while building it must not stop the database opening.
+        // Until the next open builds it, the image offer, whose queries name it, stays hidden.
+        try? Self.addMessageSizeIndex(db)
         try db.transaction { try Self.seedOceans(db) }
     }
 

@@ -90,6 +90,12 @@ struct HomeView: View {
     /// Whether a `VACUUM` is running. It is seconds of the store actor answering nothing, so the
     /// button says so rather than looking like it did not take the click.
     @State private var isCompacting = false
+    /// The age choices for removing archived images, measured beside the footprints.
+    @State private var imageOptions: [ArchivedImageCleanup.Option] = []
+    /// The choice waiting to be confirmed.
+    @State private var removingImages: ArchivedImageCleanup.Option?
+    /// Whether the images are being stripped and the database compacted, which is a minute.
+    @State private var isRemovingImages = false
 
     /// Which rows have just been added to the list, so they can fade in rather than appear. The
     /// same tracker and the same rules as the sidebar's, which is what stops one workspace
@@ -128,7 +134,7 @@ struct HomeView: View {
             // The counts, at the foot of the pane rather than at the trailing end of the strip,
             // beside the rows they are about. See `HomeStatusBar`.
             if hasAnyWorkspace, !summary.isEmpty {
-                HomeStatusBar(summary: summary, compaction: compaction)
+                HomeStatusBar(summary: summary, compaction: compaction, imageCleanup: imageCleanup)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -173,6 +179,17 @@ struct HomeView: View {
             )
         } onConfirm: { deletion in
             Task { await delete(deletion) }
+        }
+        .confirmation($removingImages) { option in
+            Confirmation(
+                title: option.confirmationTitle,
+                message: option.confirmationMessage,
+                confirmLabel: "Remove Images",
+                cancelLabel: "Cancel",
+                tone: .destructive
+            )
+        } onConfirm: { option in
+            Task { await removeImages(option) }
         }
         .confirmationDialog(
             "Delete this conversation?",
@@ -468,6 +485,17 @@ struct HomeView: View {
         }
     }
 
+    /// Shown with the Archived chip lit, like the compaction offer, and only once some choice
+    /// would actually remove something.
+    private var imageCleanup: HomeStatusBar.ImageCleanup? {
+        guard filter.scope.showsFootprints, imageOptions.contains(where: { $0.bytes > 0 }) else {
+            return nil
+        }
+        return HomeStatusBar.ImageCleanup(options: imageOptions, isRunning: isRemovingImages) { option in
+            removingImages = option
+        }
+    }
+
     private var hasAnyWorkspace: Bool {
         !app.workspaces.isEmpty || !archived.isEmpty
             || !app.ask.workspaceConversations.isEmpty || !archivedConversations.isEmpty
@@ -641,6 +669,7 @@ struct HomeView: View {
         guard measuredRevision != revision else { return }
         footprints = await app.archiveCleanup()
         databaseSize = await app.databaseSize()
+        imageOptions = await app.archivedImageCleanupOptions()
         measuredRevision = revision
         rebuild()
     }
@@ -724,6 +753,15 @@ struct HomeView: View {
         await app.compactDatabase()
         databaseSize = await app.databaseSize()
         isCompacting = false
+    }
+
+    /// The compaction at the end of this is what makes the file smaller. `removeArchivedImages`
+    /// bumps the archived revision, which measures everything again.
+    private func removeImages(_ option: ArchivedImageCleanup.Option) async {
+        isRemovingImages = true
+        await app.removeArchivedImages(option)
+        databaseSize = await app.databaseSize()
+        isRemovingImages = false
     }
 
     /// An archived row opens too, into the reader rather than into the centre column.

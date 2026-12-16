@@ -22,6 +22,18 @@ struct ArchiveCleanupTests {
         #expect(footprints[0].repoName == "there-there")
     }
 
+    /// A sum that reads the table instead took seconds on a real database with a million
+    /// messages, holding the store actor the whole time.
+    @Test("transcript sizes are read from an index, never from the messages table")
+    func transcriptSizesStayInTheIndex() throws {
+        let path = TestScratch.unique("archive-plan") + ".sqlite"
+        _ = try Store(path: path)
+        let db = try SQLiteDatabase(path: path)
+        let plan = try db.query("EXPLAIN QUERY PLAN " + Store.transcriptSizesSQL)
+            .compactMap { $0.string("detail") }
+        #expect(plan.contains { $0.contains("COVERING INDEX messages_session_size") }, "\(plan)")
+    }
+
     @Test("the transcript is measured in the bytes its payloads actually hold")
     func measuresTranscriptBytes() async throws {
         let store = try makeTestStore("archive-bytes")
