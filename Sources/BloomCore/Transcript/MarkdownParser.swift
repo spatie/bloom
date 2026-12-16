@@ -430,18 +430,21 @@ private func taskContent(_ lines: [String], allowedSchemes: Set<String>) -> (che
 private func tableAlignments(_ source: String) -> [TableAlignment]? {
     let cells = tableCells(source)
     guard !cells.isEmpty else { return nil }
+    let trimmedSource = source.trimmingCharacters(in: .whitespaces)
+    let hasBorderPipes = trimmedSource.hasPrefix("|") && trimmedSource.hasSuffix("|")
+    let minimumSeparatorLength = hasBorderPipes ? 1 : 3
     var result: [TableAlignment] = []
     for cell in cells {
         let trimmed = cell.trimmingCharacters(in: .whitespaces)
         let leading = trimmed.hasPrefix(":")
         let trailing = trimmed.hasSuffix(":")
         let core = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: ":"))
-        // Three characters of separator, counting the colons. A shorter rule than that is far more
-        // often a sentence with pipes in it than a table, and the width check below is not enough
-        // on its own. Counting the colons is what lets the compact `:-:` and `--:` forms through:
-        // requiring three dashes as well would leave the most common way of writing a centred
-        // column rendering as a paragraph of pipes.
-        guard trimmed.count >= 3, !core.isEmpty, core.allSatisfy({ $0 == "-" }) else { return nil }
+        // Three characters of separator, counting the colons, unless the line is fenced by pipes
+        // at both ends. A shorter rule than that is far more often a sentence with pipes in it
+        // than a table, and the width check below is not enough on its own. A fenced `| - | - |`
+        // is what Claude writes, and GFM accepts one dash, so it gets through: the header width
+        // check still has to match. Counting the colons is what lets `:-:` and `--:` through.
+        guard trimmed.count >= minimumSeparatorLength, !core.isEmpty, core.allSatisfy({ $0 == "-" }) else { return nil }
         result.append(leading && trailing ? .center : (trailing ? .trailing : .leading))
     }
     return result
