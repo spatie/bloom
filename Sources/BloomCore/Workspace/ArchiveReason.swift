@@ -47,16 +47,11 @@ public enum ArchiveReason {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    /// The sentence the transcript note and the notice append, which ends in a full stop whatever
-    /// the agent ended its own words with.
+    /// The sentence the transcript note, the notice and the confirmation carry, which ends in a
+    /// full stop whatever the agent ended its own words with.
     public static func sentence(_ reason: String) -> String {
         let terminators: Set<Character> = [".", "!", "?"]
         let ended = reason.last.map(terminators.contains) ?? false
         return "Reason given by the agent that asked: \(reason)" + (ended ? "" : ".")
-    }
-
-    /// What the owner is told at the moment an agent's archive goes through.
-    public static func notice(workspace: String, reason: String) -> String {
-        "\(workspace) was archived at an agent's request. " + sentence(reason)
     }
 }
