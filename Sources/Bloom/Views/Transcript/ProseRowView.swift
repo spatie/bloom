@@ -31,6 +31,7 @@ struct ProseRowView: View {
     @State private var timeWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let copyButtonSize: CGFloat = 18
     /// The copy button's column and the gap before it, which the time sits to the left of.
     private static let copySlot = MessageTimeLabel.height + TranscriptLayout.block
 
@@ -48,36 +49,31 @@ struct ProseRowView: View {
     @Environment(\.chatMeasures) private var chatMeasures
 
     var body: some View {
-        HStack(alignment: .top, spacing: TranscriptLayout.block) {
-            prose
-                .font(Typo.body)
-                .proseLeading()
-                .textSelection(.enabled)
-                .environment(\.markdownProseMeasure, chatMeasures.prose)
-                // Metadata keeps a separate line above a leading fence/table, since those
-                // blocks can use the space the timestamp used to borrow beside prose.
-                .padding(.top, reservesTimeRow ? MessageTimeLabel.height + TranscriptLayout.block : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            // The slot stays present while streaming and on intermediate prose, so completion
-            // reveals a control without narrowing the response and changing its line breaks.
-            Group {
+        prose
+            .font(Typo.body)
+            .proseLeading()
+            .textSelection(.enabled)
+            .environment(\.markdownProseMeasure, chatMeasures.prose)
+            // Metadata keeps a separate line above a leading fence/table, since those
+            // blocks can use the space the timestamp used to borrow beside prose.
+            .padding(.top, reservesTimeRow ? MessageTimeLabel.height + TranscriptLayout.block : 0)
+            .frame(maxWidth: .infinity, minHeight: Self.copyButtonSize, alignment: .topLeading)
+            // A margin and not an `HStack`, which would measure the whole answer at no width and at
+            // any width first. Kept while streaming and on intermediate prose, so completion reveals
+            // a control without narrowing the response and changing its line breaks.
+            .padding(.trailing, Self.copyButtonSize + TranscriptLayout.block)
+            .overlay(alignment: .topTrailing) {
                 if let copyText, !copyText.isEmpty {
                     CopyButton(
                         text: copyText,
                         title: "Copy this answer",
                         isVisible: hovered,
-                        size: 18,
+                        size: Self.copyButtonSize,
                         imageScale: .small
                     )
-                } else {
-                    Color.clear
-                        .frame(width: 18, height: 18)
-                        .accessibilityHidden(true)
+                    .frame(width: Self.copyButtonSize, height: Self.copyButtonSize)
                 }
             }
-            .frame(width: 18, height: 18)
-        }
         // Measured only under the pointer, so no other row pays for a geometry read.
         .background {
             if hovered {
@@ -129,7 +125,7 @@ struct ProseRowView: View {
                 .task(id: markdownReady) {
                     guard markdownReady, !markdownSettled else { return }
                     // Draw the same text as the live tail for the first frames of the saved row.
-                    // The complete block layout is already in the stack when it fades in.
+                    // The complete block layout is already under the live drawing when it fades in.
                     try? await Task.sleep(for: .milliseconds(35))
                     guard !Task.isCancelled else { return }
                     if reduceMotion {

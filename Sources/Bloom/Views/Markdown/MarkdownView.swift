@@ -157,6 +157,28 @@ extension EnvironmentValues {
     @Entry var markdownLineSpacingOverride: CGFloat?
 }
 
+private extension View {
+    /// Draws `side` in a column of a known width before this view.
+    ///
+    /// Not an `HStack`, which ranks its children by asking each its size at no width and at any
+    /// width before the real one. Every list level asked its whole content three times over, and an
+    /// answer of nested lists held the main thread 0.6 to 1.3 seconds as it landed.
+    func hanging(
+        width: CGFloat, gap: CGFloat, alignment: Alignment, @ViewBuilder side: () -> some View
+    ) -> some View {
+        padding(.leading, width + gap)
+            .background(alignment: alignment) { side().frame(width: width) }
+    }
+
+    /// Baseline, not top, which sat the marker a fraction above the line it marks.
+    func hangingMarker(width: CGFloat, @ViewBuilder marker: () -> some View) -> some View {
+        hanging(
+            width: width, gap: Metrics.spacingSmall,
+            alignment: Alignment(horizontal: .leading, vertical: .firstTextBaseline), side: marker
+        )
+    }
+}
+
 private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
     var continuesAnswer = false
@@ -200,6 +222,10 @@ private struct MarkdownBlockView: View {
     @Environment(\.markdownLineSpacingOverride) private var lineSpacingOverride
 
     private var markerWidth: CGFloat { MarkdownMetrics.markerWidth * fontScale }
+    private var markerLineHeight: CGFloat {
+        let font = Typo.body.resolvedNSFont(scale: fontScale, face: chatFont)
+        return font.ascender - font.descender + font.leading
+    }
     private var proseListLineSpacing: CGFloat {
         TranscriptLayout.proseLeading(
             Typo.body, scale: fontScale, face: chatFont, lineHeight: chatLineHeight
@@ -245,12 +271,10 @@ private struct MarkdownBlockView: View {
             taskList(items)
                 .frame(maxWidth: proseMeasure, alignment: .leading)
         case let .blockQuote(blocks):
-            HStack(alignment: .top, spacing: TranscriptLayout.block) {
-                Rectangle()
-                    .fill(Palette.border)
-                    .frame(width: TranscriptLayout.rule)
-                MarkdownBlocksView(blocks: blocks, foreground: Palette.textSecondary)
-            }
+            MarkdownBlocksView(blocks: blocks, foreground: Palette.textSecondary)
+                .hanging(width: TranscriptLayout.rule, gap: TranscriptLayout.block, alignment: .topLeading) {
+                    Rectangle().fill(Palette.border)
+                }
         case let .table(headers, rows, alignments):
             table(headers: headers, rows: rows, alignments: alignments)
         case .thematicBreak:
@@ -306,18 +330,17 @@ private struct MarkdownBlockView: View {
     private func list(items: [[MarkdownBlock]], start: Int?, tight: Bool) -> some View {
         VStack(alignment: .leading, spacing: listItemGap(tight: tight, prose: true)) {
             ForEach(items.indices, id: \.self) { offset in
-                // Baseline, not top: this is the alignment the task list beside it already used,
-                // and top alignment sat the marker a fraction above the line it marks.
-                HStack(alignment: .firstTextBaseline, spacing: Metrics.spacingSmall) {
-                    marker(start.map { "\($0 + offset)." } ?? "\u{2022}")
-                    MarkdownBlocksView(
-                        blocks: items[offset], foreground: foreground,
-                        copyPrefix: start.map { "\($0 + offset). " } ?? "• "
-                    )
-                        .lineSpacing(proseListLineSpacing)
-                        .environment(\.markdownLineSpacingOverride, proseListLineSpacing)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                MarkdownBlocksView(
+                    blocks: items[offset], foreground: foreground,
+                    copyPrefix: start.map { "\($0 + offset). " } ?? "• "
+                )
+                    .lineSpacing(proseListLineSpacing)
+                    .environment(\.markdownLineSpacingOverride, proseListLineSpacing)
+                    // An item with nothing in it is still the line its marker takes.
+                    .frame(maxWidth: .infinity, minHeight: markerLineHeight, alignment: .topLeading)
+                    .hangingMarker(width: markerWidth) {
+                        marker(start.map { "\($0 + offset)." } ?? "\u{2022}")
+                    }
             }
         }
     }
@@ -328,21 +351,21 @@ private struct MarkdownBlockView: View {
         VStack(alignment: .leading, spacing: listItemGap(tight: true)) {
             ForEach(items.indices, id: \.self) { index in
                 let item = items[index]
-                HStack(alignment: .firstTextBaseline, spacing: Metrics.spacingSmall) {
-                    Image(systemName: item.checked ? "checkmark.square.fill" : "square")
-                        .font(Typo.body)
-                        .foregroundStyle(item.checked ? Palette.positive : Palette.textTertiary)
-                        .frame(width: markerWidth, alignment: .trailing)
-                        .accessibilityLabel(item.checked ? "Done" : "Not done")
-                    // The AppKit link renderer reads spacing here, before a modifier below can
-                    // override the environment. Nested checklists must not inherit prose leading.
-                    inlineText(
-                        item.inline, rung: Typo.body, color: foreground, spacing: listLineSpacing,
-                        prefix: item.checked ? "[x] " : "[ ] "
-                    )
-                        .lineSpacing(listLineSpacing)
-                        .environment(\.markdownLineSpacingOverride, listLineSpacing)
-                }
+                // The AppKit link renderer reads spacing here, before a modifier below can
+                // override the environment. Nested checklists must not inherit prose leading.
+                inlineText(
+                    item.inline, rung: Typo.body, color: foreground, spacing: listLineSpacing,
+                    prefix: item.checked ? "[x] " : "[ ] "
+                )
+                    .lineSpacing(listLineSpacing)
+                    .environment(\.markdownLineSpacingOverride, listLineSpacing)
+                    .hangingMarker(width: markerWidth) {
+                        Image(systemName: item.checked ? "checkmark.square.fill" : "square")
+                            .font(Typo.body)
+                            .foregroundStyle(item.checked ? Palette.positive : Palette.textTertiary)
+                            .frame(width: markerWidth, alignment: .trailing)
+                            .accessibilityLabel(item.checked ? "Done" : "Not done")
+                    }
             }
         }
     }
