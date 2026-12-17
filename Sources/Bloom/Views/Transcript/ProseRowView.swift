@@ -31,6 +31,7 @@ struct ProseRowView: View {
     @State private var timeWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let copyButtonSize: CGFloat = 18
     /// The copy button's column and the gap before it, which the time sits to the left of.
     private static let copySlot = MessageTimeLabel.height + TranscriptLayout.block
 
@@ -48,36 +49,31 @@ struct ProseRowView: View {
     @Environment(\.chatMeasures) private var chatMeasures
 
     var body: some View {
-        HStack(alignment: .top, spacing: TranscriptLayout.block) {
-            prose
-                .font(Typo.body)
-                .proseLeading()
-                .textSelection(.enabled)
-                .environment(\.markdownProseMeasure, chatMeasures.prose)
-                // Metadata keeps a separate line above a leading fence/table, since those
-                // blocks can use the space the timestamp used to borrow beside prose.
-                .padding(.top, reservesTimeRow ? MessageTimeLabel.height + TranscriptLayout.block : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            // The slot stays present while streaming and on intermediate prose, so completion
-            // reveals a control without narrowing the response and changing its line breaks.
-            Group {
+        prose
+            .font(Typo.body)
+            .proseLeading()
+            .textSelection(.enabled)
+            .environment(\.markdownProseMeasure, chatMeasures.prose)
+            // Metadata keeps a separate line above a leading fence/table, since those
+            // blocks can use the space the timestamp used to borrow beside prose.
+            .padding(.top, reservesTimeRow ? MessageTimeLabel.height + TranscriptLayout.block : 0)
+            .frame(maxWidth: .infinity, minHeight: Self.copyButtonSize, alignment: .topLeading)
+            // A margin and not an `HStack`, which would measure the whole answer at no width and at
+            // any width first. Kept while streaming and on intermediate prose, so completion reveals
+            // a control without narrowing the response and changing its line breaks.
+            .padding(.trailing, Self.copyButtonSize + TranscriptLayout.block)
+            .overlay(alignment: .topTrailing) {
                 if let copyText, !copyText.isEmpty {
                     CopyButton(
                         text: copyText,
                         title: "Copy this answer",
                         isVisible: hovered,
-                        size: 18,
+                        size: Self.copyButtonSize,
                         imageScale: .small
                     )
-                } else {
-                    Color.clear
-                        .frame(width: 18, height: 18)
-                        .accessibilityHidden(true)
+                    .frame(width: Self.copyButtonSize, height: Self.copyButtonSize)
                 }
             }
-            .frame(width: 18, height: 18)
-        }
         // Measured only under the pointer, so no other row pays for a geometry read.
         .background {
             if hovered {
@@ -107,31 +103,37 @@ struct ProseRowView: View {
         if isStreaming {
             StreamingMarkdownView(text)
         } else if smoothMarkdownHandoff {
-            ZStack(alignment: .topLeading) {
-                MarkdownView(text, continuesAnswer: part?.isFirst == false)
-                    .onGeometryChange(for: Bool.self) { proxy in
-                        proxy.size.width > 0 && proxy.size.height > 0
-                    } action: { markdownReady = $0 }
-                    .opacity(markdownSettled ? 1 : 0)
-                    .allowsHitTesting(markdownSettled)
-                    .accessibilityHidden(!markdownSettled)
-                StreamingMarkdownView(text)
-                    .opacity(markdownSettled ? 0 : 1)
-                    .allowsHitTesting(!markdownSettled)
-                    .accessibilityHidden(markdownSettled)
-            }
-            .task(id: markdownReady) {
-                guard markdownReady, !markdownSettled else { return }
-                // Draw the same text as the live tail for the first frames of the saved row.
-                // The complete block layout is already in the stack when it fades in.
-                try? await Task.sleep(for: .milliseconds(35))
-                guard !Task.isCancelled else { return }
-                if reduceMotion {
-                    markdownSettled = true
-                } else {
-                    withAnimation(.easeOut(duration: 0.18)) { markdownSettled = true }
+            MarkdownView(text, continuesAnswer: part?.isFirst == false)
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.size.width > 0 && proxy.size.height > 0
+                } action: { markdownReady = $0 }
+                .opacity(markdownSettled ? 1 : 0)
+                .allowsHitTesting(markdownSettled)
+                .accessibilityHidden(!markdownSettled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Over the saved answer and cut to it, never beside it in a stack, which is as tall as
+                // the taller of the two. The live drawing wraps a fence's long lines and sets a blank
+                // line between quoted paragraphs: that height stayed, empty, long after the fade.
+                .overlay {
+                    Color.clear
+                        .overlay(alignment: .topLeading) { StreamingMarkdownView(text) }
+                        .clipped()
+                        .opacity(markdownSettled ? 0 : 1)
+                        .allowsHitTesting(!markdownSettled)
+                        .accessibilityHidden(markdownSettled)
                 }
-            }
+                .task(id: markdownReady) {
+                    guard markdownReady, !markdownSettled else { return }
+                    // Draw the same text as the live tail for the first frames of the saved row.
+                    // The complete block layout is already under the live drawing when it fades in.
+                    try? await Task.sleep(for: .milliseconds(35))
+                    guard !Task.isCancelled else { return }
+                    if reduceMotion {
+                        markdownSettled = true
+                    } else {
+                        withAnimation(.easeOut(duration: 0.18)) { markdownSettled = true }
+                    }
+                }
         } else {
             MarkdownView(text, continuesAnswer: part?.isFirst == false)
         }
