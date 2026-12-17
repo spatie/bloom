@@ -389,6 +389,18 @@ struct TranscriptListView: View {
         return LimitHit.latest(walkingBack: turn)
     }
 
+    /// Set when the turn closing at `index` failed because it could not authenticate. Asked of the
+    /// result, because `TranscriptRow.isError` is only ever set on a tool call.
+    private func refusal(closing index: Int, in rows: [TranscriptRow]) -> AuthenticationRefusal? {
+        let row = rows[index]
+        guard case .result(let result)? = TranscriptEventCache.event(rowID: row.id, payload: row.payload),
+              !result.succeeded else { return nil }
+        let turn = rows[..<index].reversed().lazy.map { row in
+            (kind: row.kind, line: { TranscriptEventCache.json(rowID: row.id, payload: row.payload) })
+        }
+        return AuthenticationRefusal.endedTurn(walkingBack: turn) ? transcript.authenticationRefusal : nil
+    }
+
     /// Everything the table draws, in order.
     ///
     /// Assembled on every pass over this body, which is what the lazy stack's `ForEach` was doing
@@ -702,6 +714,7 @@ struct TranscriptListView: View {
             // the cell again a fifth of a second later when the answer expired, throwing away the
             // settle it is meant to be showing. See `TranscriptArrivals`.
             let limitHit = row.kind == .result ? limitHit(closing: index, in: rows) : nil
+            let refusal = row.kind == .result ? refusal(closing: index, in: rows) : nil
             let key = TranscriptContentKey {
                 $0.combine(revealStage)
                 $0.combine(row.id)
@@ -725,6 +738,7 @@ struct TranscriptListView: View {
                 $0.combine(closingTurn?.durationMS)
                 $0.combine(showsTurnDuration)
                 $0.combine(limitHit)
+                $0.combine(refusal)
             }
             // Free, and no for the two kinds that make up most of a long session, so it is asked
             // here rather than inside the closure that runs per cell.
@@ -757,7 +771,8 @@ struct TranscriptListView: View {
                                 transcript: transcript,
                                 showsDuration: showsTurnDuration,
                                 durationMS: closingTurn?.durationMS,
-                                limitHit: limitHit
+                                limitHit: limitHit,
+                                refusal: refusal
                             )
                             .arrivingRow(settles && arrivals.isArriving(row.seq))
                             .padding(.horizontal, TranscriptLayout.inset)
@@ -1370,6 +1385,9 @@ struct TranscriptListView: View {
             )
         } onConfirm: { delivery in
             Task { await transcript.confirmDiscard(delivery) }
+        }
+        .sheet(item: $transcript.signInRequest) { request in
+            AgentSignInSheet(request: request, onExit: {})
         }
     }
 

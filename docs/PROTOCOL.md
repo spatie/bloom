@@ -102,6 +102,11 @@ show text arriving live.
    "content":[ <exactly one block> ]}}
 ```
 
+A turn the API refused ends on an `assistant` line the CLI writes itself, with `message.model`
+`<synthetic>` and the reason in a top level `error` token: `authentication_failed`,
+`server_error`. The `result` after it may carry neither the token nor a status, so this is the only
+place to read it. Measured on 2.1.333 and 2.1.351; see `AuthenticationRefusal`.
+
 `content[0]` is one of:
 
 | block | fields |
