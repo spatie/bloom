@@ -187,6 +187,11 @@ public struct ArchiveRequest: Identifiable, Sendable {
         case nil:
             break
         }
+        // Not tied to `requester`: a question asked again because the worktree changed under a
+        // confirmed archive carries the reason and no longer says who asked.
+        if let reason {
+            text += ArchiveReason.sentence(reason) + "\n\n"
+        }
         if workspace.kind == .projectCheckout {
             text += "This is the project\u{2019}s own checkout. Its folder, its branch and its "
             text += "files are left exactly as they are, and the archive script is skipped."
