@@ -44,8 +44,13 @@ the user's dotfiles here, so resolve symlinks before revealing it).
 Login command: `claude auth login`. Agent sign-in runs in an embedded terminal sheet, using the
 same `LoginTerminalSession` as GitHub sign-in. It launches the detected executable directly,
 without controlling Terminal.app or requiring Automation permission. The sheet supports retry,
-cancellation, and copying the command to run elsewhere. Account details refresh when the command
-exits and when the sheet closes. Signing in with another account changes the CLI's shared login.
+cancellation, and copying the command to run elsewhere. Opened from Settings, account details
+refresh when the command exits and when the sheet closes. Signing in with another account changes
+the CLI's shared login.
+
+A chat whose turn failed signed out offers the same sheet under that turn, for the account the chat
+is bound to. It is not offered when the refused credential came from the environment, which the CLI
+prefers to any login. See `AuthenticationRefusal`.
 
 ## Codex
 

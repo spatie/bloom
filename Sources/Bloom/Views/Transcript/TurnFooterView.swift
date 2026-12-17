@@ -37,6 +37,8 @@ struct TurnFooterView: View {
     var durationMS: Int?
     /// The turn's rejected `rate_limit_event`, which names the wall the CLI's sentence buries.
     var limitHit: LimitHit?
+    /// Set when the turn failed because it could not authenticate.
+    var refusal: AuthenticationRefusal?
 
     /// More chips than this and the footer stops being a footer.
     private static let visibleFileLimit = 6
@@ -137,7 +139,8 @@ struct TurnFooterView: View {
 
             // A turn that failed used to draw a red mark, a duration and nothing at all, with the
             // CLI's own explanation parked behind the copy menu. See `TurnFailure`.
-            if outcome == .failed, let result, let failure = TurnFailure.of(result, limitHit: limitHit) {
+            if outcome == .failed, let result,
+               let failure = TurnFailure.of(result, limitHit: limitHit, refusal: refusal) {
                 VStack(alignment: .leading, spacing: TranscriptLayout.tight) {
                     if let lead = failure.lead {
                         Text(lead)
@@ -157,12 +160,20 @@ struct TurnFooterView: View {
                         )
                         .padding(.top, TranscriptLayout.tight)
                     }
+                    if closesTranscript, refusal == .signedOut, let transcript {
+                        Button("Sign in…") { Task { await transcript.requestSignIn() } }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("Sign in to this chat's account again.")
+                            .padding(.top, TranscriptLayout.tight)
+                    }
                 }
                 .font(Typo.caption)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: chatMeasures.prose, alignment: .leading)
                 .padding(.horizontal, TranscriptLayout.inset)
                 .padding(.bottom, TranscriptLayout.inset)
+                .task { if refusal != nil { _ = await transcript?.resolvedQuotaOwner() } }
             }
 
             if let snapshotFailure {
