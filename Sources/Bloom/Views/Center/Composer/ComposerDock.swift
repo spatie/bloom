@@ -10,15 +10,15 @@ struct ComposerDock<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GlassEffectContainer(spacing: Metrics.spacingSmall) {
-            VStack(spacing: Metrics.spacingWide) {
-                if showsJumpToNewest {
-                    JumpToNewestPill(action: onJumpToNewest)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
-                }
-
-                content
+        // Not a `GlassEffectContainer`: it draws every glass shape in one layer and all their
+        // contents above it, so the `/` menu could not cover the references band it opens over.
+        VStack(spacing: Metrics.spacingWide) {
+            if showsJumpToNewest {
+                JumpToNewestPill(action: onJumpToNewest)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
             }
+
+            content
         }
         .animation(reduceMotion ? nil : Motion.pane, value: showsJumpToNewest)
     }
