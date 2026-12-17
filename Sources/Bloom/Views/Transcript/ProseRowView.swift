@@ -107,31 +107,37 @@ struct ProseRowView: View {
         if isStreaming {
             StreamingMarkdownView(text)
         } else if smoothMarkdownHandoff {
-            ZStack(alignment: .topLeading) {
-                MarkdownView(text, continuesAnswer: part?.isFirst == false)
-                    .onGeometryChange(for: Bool.self) { proxy in
-                        proxy.size.width > 0 && proxy.size.height > 0
-                    } action: { markdownReady = $0 }
-                    .opacity(markdownSettled ? 1 : 0)
-                    .allowsHitTesting(markdownSettled)
-                    .accessibilityHidden(!markdownSettled)
-                StreamingMarkdownView(text)
-                    .opacity(markdownSettled ? 0 : 1)
-                    .allowsHitTesting(!markdownSettled)
-                    .accessibilityHidden(markdownSettled)
-            }
-            .task(id: markdownReady) {
-                guard markdownReady, !markdownSettled else { return }
-                // Draw the same text as the live tail for the first frames of the saved row.
-                // The complete block layout is already in the stack when it fades in.
-                try? await Task.sleep(for: .milliseconds(35))
-                guard !Task.isCancelled else { return }
-                if reduceMotion {
-                    markdownSettled = true
-                } else {
-                    withAnimation(.easeOut(duration: 0.18)) { markdownSettled = true }
+            MarkdownView(text, continuesAnswer: part?.isFirst == false)
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.size.width > 0 && proxy.size.height > 0
+                } action: { markdownReady = $0 }
+                .opacity(markdownSettled ? 1 : 0)
+                .allowsHitTesting(markdownSettled)
+                .accessibilityHidden(!markdownSettled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Over the saved answer and cut to it, never beside it in a stack, which is as tall as
+                // the taller of the two. The live drawing wraps a fence's long lines and sets a blank
+                // line between quoted paragraphs: that height stayed, empty, long after the fade.
+                .overlay {
+                    Color.clear
+                        .overlay(alignment: .topLeading) { StreamingMarkdownView(text) }
+                        .clipped()
+                        .opacity(markdownSettled ? 0 : 1)
+                        .allowsHitTesting(!markdownSettled)
+                        .accessibilityHidden(markdownSettled)
                 }
-            }
+                .task(id: markdownReady) {
+                    guard markdownReady, !markdownSettled else { return }
+                    // Draw the same text as the live tail for the first frames of the saved row.
+                    // The complete block layout is already in the stack when it fades in.
+                    try? await Task.sleep(for: .milliseconds(35))
+                    guard !Task.isCancelled else { return }
+                    if reduceMotion {
+                        markdownSettled = true
+                    } else {
+                        withAnimation(.easeOut(duration: 0.18)) { markdownSettled = true }
+                    }
+                }
         } else {
             MarkdownView(text, continuesAnswer: part?.isFirst == false)
         }
