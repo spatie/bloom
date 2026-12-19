@@ -90,7 +90,8 @@ extension AgentQuotaSources {
         switch kind {
         case .claudeCode: return ClaudeCodeQuotaSource(environment: environment)
         case .codex: return CodexQuotaSource(environment: environment)
-        case .grok, .mistral, .cursor, .openCode: return nil
+        case .mistral: return MistralQuotaSource(environment: environment)
+        case .grok, .cursor, .openCode: return nil
         }
     }
 }

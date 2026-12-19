@@ -67,7 +67,7 @@ public struct AgentAccount: Sendable, Hashable {
 public enum AgentAccountReader {
     public static func account(from data: Data, at now: Date = Date()) -> AgentAccount? {
         guard let line = JSONValue.parse(data) else { return nil }
-        return claudeCode(line, at: now) ?? codex(line, at: now)
+        return claudeCode(line, at: now) ?? codex(line, at: now) ?? mistral(line, at: now)
     }
 
     /// Claude Code's `get_usage` answer. Recognised by the two fields only that answer carries.

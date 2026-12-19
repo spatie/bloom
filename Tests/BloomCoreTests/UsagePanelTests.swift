@@ -376,15 +376,15 @@ struct UsageLayoutTests {
     @Test("a provider dropped on another lands on the side the drag came from")
     func providerOrder() {
         var layout = UsageLayout()
-        #expect(layout.orderedProviders() == [.claudeCode, .codex])
+        #expect(layout.orderedProviders() == [.claudeCode, .codex, .mistral])
 
         // Dragged down onto Codex, so it lands after it.
         layout.moveProvider(.claudeCode, toward: .codex)
-        #expect(layout.orderedProviders() == [.codex, .claudeCode])
+        #expect(layout.orderedProviders() == [.codex, .claudeCode, .mistral])
 
         // And dragged back up onto Codex, so it lands before it again.
         layout.moveProvider(.claudeCode, toward: .codex)
-        #expect(layout.orderedProviders() == [.claudeCode, .codex])
+        #expect(layout.orderedProviders() == [.claudeCode, .codex, .mistral])
 
         // The menu bar reads the same order, so the strip follows the cards.
         let metrics = UsageCatalogue.metrics(quotas: [

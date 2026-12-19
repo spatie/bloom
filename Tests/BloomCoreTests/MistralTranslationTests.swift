@@ -302,6 +302,39 @@ struct MistralAccountTests {
         #expect(!String(describing: decoded).contains("sk-secret"))
     }
 
+    @Test("the monthly allowance becomes a starred window, the plan a name, and the key is dropped")
+    func allowance() throws {
+        let account = try #require(JSONValue.parse(Data(#"{"status":"ready","plan":{"kind":"chat","name":"INDIVIDUAL","title":"Pro"},"apiKey":"sk-secret","budget":{"usagePercentage":37.5,"resetAt":"2026-12-23T00:00:00Z","paygEnabled":false}}"#.utf8)))
+        let payload = try #require(MistralQuotaSource.payload(account: account))
+        #expect(!String(decoding: payload, as: UTF8.self).contains("sk-secret"))
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let quotas = AgentQuotaAdapters.quotas(fromRateLimitEvent: payload, at: now)
+        let monthly = try #require(quotas.first)
+        #expect(quotas.count == 1)
+        #expect(monthly.provider == .mistral)
+        #expect(monthly.window.key == "monthly")
+        #expect(monthly.measure.fraction == 0.375)
+        #expect(monthly.resetsAt == ISO8601DateFormatter().date(from: "2026-12-23T00:00:00Z"))
+        #expect(AgentAccountReader.account(from: payload, at: now)?.plan == "Pro")
+        #expect(AgentAccountReader.account(from: payload, at: now)?.provider == .mistral)
+        #expect(UsageCatalogue.isPinnedByDefault(UsageMetricID("mistral/monthly")))
+        #expect(AgentKind.mistral.publishesUsage)
+        // Another provider's answer is not read as Mistral's, and Mistral's not as theirs.
+        #expect(CodexQuotaAdapter.quotas(from: JSONValue.parse(payload)!, at: now).isEmpty)
+    }
+
+    @Test("a home that is not signed in is never asked, so nothing is started")
+    func signedOutHomeIsSkipped() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("vibe-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        let box = ProcessBox()
+        let source = MistralQuotaSource(environment: ["VIBE_HOME": home], makeClient: { configuration in
+            MistralClient(configuration: configuration, makeProcess: box.factory)
+        })
+        #expect(await source.read() == nil)
+        #expect(box.processes.isEmpty)
+    }
+
     @Test("the owner's command registers the shim as a stdio server in Vibe's user config")
     func ownerCommand() {
         let attachment = BridgeAttachment(
