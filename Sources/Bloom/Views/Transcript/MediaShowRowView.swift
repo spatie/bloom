@@ -202,19 +202,40 @@ private struct InlineVideoView: View {
 private struct NativeVideoPlayer: NSViewRepresentable {
     var player: AVPlayer?
 
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
+    func makeNSView(context: Context) -> TranscriptPlayerView {
+        let view = TranscriptPlayerView()
         view.controlsStyle = .floating
         view.videoGravity = .resizeAspect
+        view.showsFullScreenToggleButton = true
         return view
     }
 
-    func updateNSView(_ view: AVPlayerView, context: Context) {
+    func updateNSView(_ view: TranscriptPlayerView, context: Context) {
         if view.player !== player { view.player = player }
     }
 
-    static func dismantleNSView(_ view: AVPlayerView, coordinator: Void) {
+    static func dismantleNSView(_ view: TranscriptPlayerView, coordinator: Void) {
         view.player?.pause()
         view.player = nil
+    }
+}
+
+/// A player that lets the transcript keep the wheel.
+///
+/// `AVPlayerView` scrubs on a scroll, so a reader scrolling the conversation stopped dead as soon
+/// as a video passed under the pointer, and dragged its playhead instead. The wheel is claimed at
+/// hit testing rather than in `scrollWheel` alone, so none of the player's private subviews can
+/// keep it first; that costs one comparison per hit test and no event monitor. Every wheel over
+/// the inline player goes to the transcript, the timeline included: the playhead is dragged, not
+/// scrolled. With no scroll view above it, the player keeps its own wheel.
+private final class TranscriptPlayerView: AVPlayerView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return NSApp.currentEvent?.type == .scrollWheel ? self : hit
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let transcript = enclosingScrollView else { return super.scrollWheel(with: event) }
+        transcript.scrollWheel(with: event)
     }
 }
