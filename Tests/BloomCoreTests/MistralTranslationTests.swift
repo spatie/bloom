@@ -233,4 +233,15 @@ struct MistralAccountTests {
         #expect(key.first { $0.label == "Login method" }?.value == "API key (MISTRAL_API_KEY set)")
         #expect(AgentCatalog.decodeMistralMechanism(Data(#"{"version":1,"mechanism":"api_key"}"#.utf8)) == "api_key")
     }
+
+    @Test("the owner's command registers the shim as a stdio server in Vibe's user config")
+    func ownerCommand() {
+        let attachment = BridgeAttachment(
+            shimPath: "/Apps/Bloom Dev.app/bridge", socketPath: "/tmp/s", token: "t", role: .owner
+        )
+        let command = BridgeRegistration.ownerMistralAddCommand(attachment)
+        #expect(command.hasPrefix("vibe mcp add "))
+        #expect(command.contains("--transport stdio --command '/Apps/Bloom Dev.app/bridge'"))
+        #expect(command.contains("--env 'BLOOM_BRIDGE_SOCKET=/tmp/s'"))
+    }
 }
