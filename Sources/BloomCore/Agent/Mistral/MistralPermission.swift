@@ -91,7 +91,7 @@ public enum MistralPermission {
     /// than as a guessed allow: inventing an `optionId` is how a deny becomes an allow.
     ///
     /// Vibe has no `reject_always`, so a deny that ends the turn is the same `reject_once` as one
-    /// that does not. What ends the turn is Bloom stopping it, not the answer.
+    /// that does not. What ends the turn is `MistralRunner.answer` stopping it, not the answer.
     public static func optionID(for decision: PermissionDecision, in request: GrokPermissionRequest, call: GrokToolCall? = nil) -> String? {
         let offered = Set(request.options.map(\.id))
         let wanted: [String]

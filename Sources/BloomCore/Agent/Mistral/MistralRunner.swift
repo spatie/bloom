@@ -179,11 +179,17 @@ public actor MistralRunner: SessionRunner {
         Task { await self.shutdown() }
     }
 
+    /// "Deny and stop the turn" is a refusal followed by a Stop. Vibe has no answer that ends the
+    /// turn (no `reject_always`, no interrupt flag), and `reject_once` on its own tells the model to
+    /// plan around the refusal, which it does: measured, it carried on and wrote a reply. So the
+    /// refusal is sent first, which is what the user chose, and the turn is then stopped the way
+    /// the Stop button stops it, ending in `session/cancel`.
     public func answer(requestID: String, decision: PermissionDecision) async {
         guard let ask = pending.take(requestID) else { return }
         await write(answerTo: ask, decision: decision, approval: approvals[requestID])
         await close(ask, as: decision.storedName, note: "")
         await grants.record(decision, from: ask)
+        if case .deny(_, endsTurn: true) = decision { cancelNow() }
     }
 
     public func shutdown() async {

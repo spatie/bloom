@@ -90,7 +90,7 @@ struct MistralRunnerTests {
     @Test("a first send opens a session, stores its id and prompts, sending no setting it already has")
     func firstSendOpensASession() async throws {
         let store = try makeTestStore("mistral-first-send")
-        let session = try await makeMistralSession(store)
+        let session = try await makeMistralSession(store, permissionMode: .acceptEdits)
         let box = scriptedVibeBox()
         let runner = makeRunner(store: store, session: session, box: box)
         defer { runner.terminateNow() }
@@ -101,8 +101,7 @@ struct MistralRunnerTests {
         }
         #expect(box.process.sentMethods.contains("session/new"))
         #expect(box.process.sentMethods.contains("session/prompt"))
-        // Auto asks for smart-approve, which this account does not offer, so it stays on ask,
-        // which is where the session already is. Model and level match too.
+        // Accept edits is Vibe's own default, and the model and level match too.
         #expect(sent(box.process, "session/set_mode").isEmpty)
         #expect(sent(box.process, "session/set_config_option").isEmpty)
         let bridge = sent(box.process, "session/new").first?["params"]?["mcpServers"]
@@ -207,6 +206,49 @@ struct MistralRunnerTests {
             ((try? await store.permissionAskDecisions(sessionID: session.id)) ?? [:])
                 .values.contains(PermissionAskOutcome.stopped)
         }
+    }
+
+    @Test("Deny and stop the turn refuses the call and then cancels the turn")
+    func denyAndStop() async throws {
+        let store = try makeTestStore("mistral-deny-stop")
+        let session = try await makeMistralSession(store)
+        let box = scriptedVibeBox()
+        let runner = makeRunner(store: store, session: session, box: box)
+        defer { runner.terminateNow() }
+
+        try await runner.send("run it")
+        box.process.emit(toolCallLine(id: "call_1"))
+        box.process.emit(permissionLine(id: 7, callID: "call_1"))
+        await eventually("the question to be stored") {
+            ((try? await store.pendingPermissionAsks(sessionID: session.id)) ?? []).count == 1
+        }
+        let stored = try #require(try await store.pendingPermissionAsks(sessionID: session.id).first)
+        await runner.answer(requestID: stored.id, decision: .deny(message: "", endsTurn: true))
+        let answer = box.process.stdin.compactMap(JSONValue.parse).first { $0["id"]?.intValue == 7 }
+        #expect(answer?["result"]?["outcome"]?["optionId"]?.stringValue == "reject_once")
+        await eventually("the turn to be cancelled") {
+            box.process.sentMethods.contains("session/cancel")
+        }
+    }
+
+    @Test("a plain deny leaves the turn running")
+    func plainDenyContinues() async throws {
+        let store = try makeTestStore("mistral-deny")
+        let session = try await makeMistralSession(store)
+        let box = scriptedVibeBox()
+        let runner = makeRunner(store: store, session: session, box: box)
+        defer { runner.terminateNow() }
+
+        try await runner.send("run it")
+        box.process.emit(toolCallLine(id: "call_1"))
+        box.process.emit(permissionLine(id: 7, callID: "call_1"))
+        await eventually("the question to be stored") {
+            ((try? await store.pendingPermissionAsks(sessionID: session.id)) ?? []).count == 1
+        }
+        let stored = try #require(try await store.pendingPermissionAsks(sessionID: session.id).first)
+        await runner.answer(requestID: stored.id, decision: .deny(message: "", endsTurn: false))
+        #expect(!box.process.sentMethods.contains("session/cancel"))
+        #expect(try await store.session(id: session.id)?.state == .running)
     }
 
     @Test("a cancelled prompt's reply does not complete the next send")
