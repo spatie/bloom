@@ -306,7 +306,7 @@ extension AgentKind {
     public var publishesUsage: Bool {
         switch self {
         case .claudeCode, .codex: true
-        case .grok, .cursor, .openCode: false
+        case .grok, .mistral, .cursor, .openCode: false
         }
     }
 }

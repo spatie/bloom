@@ -26,6 +26,7 @@ public extension PermissionMode {
         switch kind {
         case .codex: codexLabel
         case .grok: grokLabel
+        case .mistral: mistralLabel
         case .claudeCode, .cursor, .openCode: claudeCodeLabel
         }
     }
@@ -45,6 +46,7 @@ public extension PermissionMode {
         switch kind {
         case .codex: codexSummary
         case .grok: grokSummary
+        case .mistral: mistralSummary
         case .claudeCode, .cursor, .openCode: claudeCodeSummary
         }
     }

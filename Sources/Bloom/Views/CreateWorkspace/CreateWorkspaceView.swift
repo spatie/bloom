@@ -600,7 +600,7 @@ struct CreateWorkspaceView: View {
         switch controls.agentKind {
         case .claudeCode: .claudeCLI
         case .codex: .codexCLI
-        case .grok, .cursor, .openCode: nil
+        case .grok, .mistral, .cursor, .openCode: nil
         }
     }
 

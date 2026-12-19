@@ -274,7 +274,7 @@ public actor AgentCatalog {
                 version: version,
                 apiKeyIsSet: !(key ?? "").isEmpty
             )
-        case .cursor, .openCode:
+        case .mistral, .cursor, .openCode:
             // Their auth file formats are not verified, so claiming an account would be a guess.
             details = []
         }

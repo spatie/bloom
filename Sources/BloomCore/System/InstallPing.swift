@@ -260,6 +260,7 @@ public enum InstallPing {
         case .claudeCode: "claude"
         case .codex: "codex"
         case .grok: "grok"
+        case .mistral: "mistral"
         case .cursor: "cursor"
         case .openCode: "opencode"
         }

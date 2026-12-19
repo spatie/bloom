@@ -1775,6 +1775,14 @@ final class TranscriptModel {
                 bridge: bridge?.attachment,
                 accountHome: accountHome
             )
+        case .mistral:
+            return MistralRunner(
+                workspacePath: workspacePath,
+                session: session,
+                store: store,
+                bridge: bridge?.attachment,
+                accountHome: accountHome
+            )
         // Cursor and OpenCode have no runner, and `AgentKind.canRunWorkspaces` is what stops a
         // chat ever being on one. A chat that somehow is falls back to Claude Code rather than
         // refusing to start, because a transcript that cannot be typed into is a worse answer

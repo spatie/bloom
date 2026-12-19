@@ -26,6 +26,7 @@ struct ProviderCredentialEnvironmentTests {
         case .claudeCode, .cursor, .openCode: "ANTHROPIC_API_KEY"
         case .codex: "OPENAI_API_KEY"
         case .grok: "XAI_API_KEY"
+        case .mistral: "MISTRAL_API_KEY"
         }
         let granted = [canonical: "selected-sentinel", "TURN_ALLOWED": "granted"]
 

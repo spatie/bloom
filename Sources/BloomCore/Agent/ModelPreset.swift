@@ -149,7 +149,7 @@ public extension ComposerControls {
         case .codex:
             if let codexSpeed { return codexSpeed.supportsFast ? .available : .unavailable }
             return codexSpeedFailed ? .unavailable : .loading
-        case .grok, .cursor, .openCode:
+        case .grok, .mistral, .cursor, .openCode:
             return .unavailable
         }
     }

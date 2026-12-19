@@ -75,6 +75,9 @@ public struct ModelIdentifier: Equatable, Sendable {
             if GrokModelRank.recognises(trimmed) {
                 return ModelIdentifier(model: trimmed, kind: .grok)
             }
+            if MistralModelRank.recognises(trimmed) {
+                return ModelIdentifier(model: trimmed, kind: .mistral)
+            }
             if ClaudeModelRank.recognises(trimmed) {
                 return ModelIdentifier(model: trimmed, kind: .claudeCode)
             }

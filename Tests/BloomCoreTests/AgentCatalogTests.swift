@@ -76,8 +76,8 @@ struct AgentCatalogTests {
 
     @Test("describes every agent kind")
     func describesKinds() {
-        #expect(AgentKind.allCases.map(\.label) == ["Claude Code", "Codex", "Grok", "Cursor", "OpenCode"])
-        #expect(AgentKind.allCases.map(\.executableName) == ["claude", "codex", "grok", "cursor-agent", "opencode"])
+        #expect(AgentKind.allCases.map(\.label) == ["Claude Code", "Codex", "Grok", "Mistral Vibe", "Cursor", "OpenCode"])
+        #expect(AgentKind.allCases.map(\.executableName) == ["claude", "codex", "grok", "vibe-acp", "cursor-agent", "opencode"])
         // Three backends now, and the two that are not on this list are the ones with no runner.
         #expect(AgentKind.allCases.filter(\.canRunWorkspaces) == [.claudeCode, .codex, .grok])
         // The sentence the settings screen prints, derived so it cannot say Claude Code alone
@@ -86,9 +86,11 @@ struct AgentCatalogTests {
         #expect(AgentKind.claudeCode.loginCommand == "claude auth login")
         #expect(AgentKind.codex.loginCommand == "codex login")
         #expect(AgentKind.grok.loginCommand == "grok login")
+        #expect(AgentKind.mistral.loginCommand == "vibe-acp --setup")
         #expect(AgentKind.codex.configPath.hasSuffix("/.codex/config.toml"))
         #expect(AgentKind.claudeCode.configPath.hasSuffix("/.claude/settings.json"))
         #expect(AgentKind.grok.configPath.hasSuffix("/.grok/config.toml"))
+        #expect(AgentKind.mistral.configPath.hasSuffix("/.vibe/config.toml"))
     }
 
     // MARK: Claude
