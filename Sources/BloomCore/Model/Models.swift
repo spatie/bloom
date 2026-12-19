@@ -853,7 +853,8 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
     /// Codex's `turn/steer` is. The TUI can interject; this wire has not been shown to. Queuing
     /// until the turn ends is the honest default, and a measurement that says otherwise flips this.
     ///
-    /// **Mistral Vibe: no**, until measured, for Grok's reason: it is the same ACP wire.
+    /// **Mistral Vibe: no**, until measured. Its `session/prompt` also stays open for the whole
+    /// turn, and a second one while it runs is not a call Vibe documents.
     ///
     /// **Cursor and OpenCode: no**, and not as a judgement about the CLIs. Neither has a runner,
     /// so there is no turn to write into and no wire to write on. This answers `false` for the

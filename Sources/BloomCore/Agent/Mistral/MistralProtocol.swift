@@ -2,10 +2,10 @@ import Foundation
 
 /// The JSON-RPC 2.0 framing `vibe-acp` speaks, for Mistral Vibe alone.
 ///
-/// These started as copies of Grok's, which speaks the same ACP, and are Mistral's own so that
-/// neither backend's wire can move the other's. JSON-RPC itself will not change; the agents'
-/// frames on top of it already differ (see `MistralEvent.swift`), and keeping the two backends
-/// apart down to the framing is what lets one be changed without re-testing the other.
+/// Mistral's own, rather than shared with any other ACP backend, so that no other backend's wire
+/// can move this one. JSON-RPC itself will not change; the agents' frames on top of it differ
+/// (see `MistralEvent.swift`), and keeping Vibe apart down to the framing is what lets it be
+/// changed without re-testing anything else.
 ///
 /// Frame classification is the JSON-RPC one, never by id: `method` plus `id` is a request,
 /// `method` alone a notification, `result` or `error` a response. Vibe numbers its own

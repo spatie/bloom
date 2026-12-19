@@ -2,14 +2,13 @@ import Foundation
 
 /// Turns Vibe's ACP updates into the vocabulary Bloom already stores and draws.
 ///
-/// The same arrangement as `GrokTranslation`, and for its reason: a Mistral chat is a chat, so
-/// the protocol is decoded honestly and poured into `AgentEvent`, with stored rows written in
+/// A Mistral chat is a chat, with the same transcript, gauge, prompts and session row as any
+/// other, so the protocol is decoded honestly and poured into `AgentEvent`, with stored rows written in
 /// Claude Code's stream-json shape so they come back from the store the way they were drawn live.
 /// The original ACP tool call travels under `itemKey` inside the input, so nothing is lost.
 ///
-/// It is a copy rather than a share because the two differ in the parts that matter: Vibe names
-/// its tools in `_meta.tool_name` rather than `toolName`, its MCP tools are `<server>_<tool>`,
-/// and the prompt reply carries the turn's token counts.
+/// What is Vibe's own: it names its tools in `_meta.tool_name`, its MCP tools are
+/// `<server>_<tool>`, and the prompt reply carries the turn's token counts.
 public struct MistralTranslation: Sendable {
     public struct Context: Sendable, Hashable {
         public var model: String
@@ -246,8 +245,8 @@ public struct MistralTranslation: Sendable {
             return toolResult(for: stored)
 
         case .usage(let used, let size):
-            // `used` is the context in use, which is what the gauge reads off `inputTokens`, the
-            // same arrangement `GrokTranslation` makes. `size` is the window.
+            // `used` is the context in use, which is what the gauge reads off `inputTokens`.
+            // `size` is the window.
             usage.inputTokens = used
             if size > 0 { usage.contextTokens = size }
             return []

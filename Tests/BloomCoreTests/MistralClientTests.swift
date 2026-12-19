@@ -96,7 +96,7 @@ struct MistralClientTests {
         await client.stop()
     }
 
-    @Test("a config option goes as a plain string, not Grok's object")
+    @Test("a config option goes as a plain string, not an object")
     func configOptionShape() async throws {
         let box = ProcessBox()
         box.reply(to: "initialize", with: .object([:]))
@@ -164,7 +164,6 @@ struct MistralModelTests {
         #expect(MistralModelRank.recognises("mistral-large-4-0"))
         #expect(MistralModelRank.recognises("Devstral-Small"))
         #expect(MistralModelRank.recognises("magistral-medium-latest"))
-        #expect(!MistralModelRank.recognises("grok-4.6"))
         #expect(!MistralModelRank.recognises("gpt-5.6-sol"))
         #expect(!MistralModelRank.recognises("opus"))
         #expect(!MistralModelRank.recognises("mistralish"))

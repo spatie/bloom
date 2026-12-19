@@ -3,11 +3,9 @@ import Synchronization
 
 /// Supervises one `vibe-acp` connection for one Bloom chat.
 ///
-/// `GrokRunner`'s shape, copied rather than shared: a long lived process, the session id
-/// persisted the moment it arrives so a restarted app can resume, every event written to the
-/// store before it reaches the UI, and the same permission bookkeeping. Copied, like the wire
-/// types beneath it, so that either backend can change with the CLI it drives without moving
-/// the other.
+/// A long lived process, the session id persisted the moment it arrives so a restarted app can
+/// resume, every event written to the store before it reaches the UI, and Bloom's permission
+/// bookkeeping: asks stored, remembered grants applied, and pending asks answered on Stop.
 ///
 /// What is Vibe's own:
 ///
@@ -317,7 +315,7 @@ public actor MistralRunner: SessionRunner {
     /// A rejected setting must not fail the turn: Vibe refuses a model the account cannot use and
     /// a level the model does not have, and the turn still runs on what the session has. A dead
     /// connection must fail it, because this is the last RPC before the turn is marked running,
-    /// and swallowing that left `send` hanging on Grok.
+    /// and swallowing it would leave `send` waiting on a turn that can never start.
     private func tolerating(_ call: () async throws -> Void) async throws {
         do {
             try await call()

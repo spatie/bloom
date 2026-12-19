@@ -2,8 +2,8 @@ import Foundation
 
 /// Vibe's `session/request_permission`, in the vocabulary Bloom's permission prompt already speaks.
 ///
-/// **Matched on `optionId`, not on `kind`.** Grok's options are told apart by kind. Vibe gives
-/// two of its options the same kind, `allow_always`, and they mean very different things:
+/// **Matched on `optionId`, not on `kind`.** ACP's kinds are meant to tell options apart, but Vibe
+/// gives two of its options the same kind, `allow_always`, and they mean very different things:
 /// `allow_always` approves the tool for the rest of this session, `allow_always_permanent` writes
 /// an approval into the user's own Vibe configuration. With paths involved they split again into
 /// `allow_session_exact`, `allow_session_directory_recursive`, `allow_permanent_exact` and

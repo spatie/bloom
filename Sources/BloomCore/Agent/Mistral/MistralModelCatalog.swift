@@ -75,8 +75,9 @@ public struct MistralModel: Sendable, Hashable, Identifiable {
 /// Vibe has no model list in `initialize`, so a fetch opens a session in Bloom's scratch
 /// directory, reads its `model` option and deletes the session again. `session/delete` on a live
 /// session also removes its saved history, so listing models does not leave an empty
-/// conversation in `vibe --resume`. A short-lived `vibe-acp` is spawned per fetch, the same shape
-/// as `GrokModelCatalog`, and `AgentModelCache` keeps the answer.
+/// conversation in `vibe --resume`. A short-lived `vibe-acp` is spawned per fetch, so listing
+/// models leaves no process behind between picker openings, and `AgentModelCache` keeps the
+/// answer.
 public actor MistralModelCatalog {
     private let cache: AgentModelCache<MistralModel>
 

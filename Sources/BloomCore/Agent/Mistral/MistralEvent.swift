@@ -2,11 +2,11 @@ import Foundation
 
 /// One ACP event Bloom cares about, decoded from `vibe-acp`, and the shapes it is decoded into.
 ///
-/// Vibe's own types rather than a share with Grok's ACP backend, because the two agents fill the
-/// same ACP frames differently: Vibe names a tool in `_meta.tool_name`, writes its inputs in
-/// camelCase, streams a call's output as deltas to be appended, and offers permission options
-/// that share a kind and differ by id. It announces its models and modes on `session/new` as
-/// ACP `configOptions`, where Grok puts them in `initialize`. See docs/MISTRAL.md.
+/// Vibe's own types, because ACP leaves room for each agent to fill its frames its own way and
+/// Vibe does: it names a tool in `_meta.tool_name`, writes its inputs in camelCase, streams a
+/// call's output as deltas to be appended, offers permission options that share a kind and
+/// differ by id, and announces its models and modes on `session/new` as ACP `configOptions`.
+/// See docs/MISTRAL.md.
 public enum MistralEvent: Sendable, Hashable {
     case sessionReady(MistralSession)
     case update(MistralSessionUpdate)

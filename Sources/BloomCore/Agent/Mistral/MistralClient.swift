@@ -3,22 +3,21 @@ import Synchronization
 
 /// One `vibe-acp` process, spoken to in ACP JSON-RPC.
 ///
-/// The same shape as `GrokClient`, for the same reasons: a long lived process with stdin held
-/// open, `session/prompt` held open for the whole turn so its reply is an event rather than
-/// something `send` waits on, and `session/request_permission` as a server to client request that
-/// has to be answered. The framing is JSON-RPC's, in `MistralFrame` and `MistralOutgoing`.
+/// A long lived process with stdin held open, because a chat is one session across many turns.
+/// `session/prompt` is held open for the whole turn, so its reply is an event rather than
+/// something `send` waits on: a request timeout would otherwise kill a real turn.
+/// `session/request_permission` is a server to client request that has to be answered, or the
+/// turn waits on it for ever. The framing is JSON-RPC's, in `MistralFrame` and `MistralOutgoing`.
 ///
-/// Where Vibe differs, and each of these was read out of its source rather than assumed from
-/// Grok's (docs/MISTRAL.md has the detail):
+/// What the wire asks of a client, each measured against 3.2.7 (docs/MISTRAL.md has the detail):
 ///
-///   * **No arguments.** `vibe-acp` is ACP over stdio and nothing else. There is no leader to
-///     avoid and no updater to silence.
-///   * **No `initialized` notification.** ACP defines none, and Grok's habit of sending one is
-///     Grok's.
+///   * **No arguments.** `vibe-acp` is ACP over stdio and nothing else, with no update check to
+///     silence.
+///   * **No `initialized` notification.** ACP defines none and Vibe expects none.
 ///   * **Models and modes arrive on the session**, as `configOptions` and `modes`, not in
 ///     `initialize`.
-///   * **`session/set_config_option` takes a plain string.** Grok's `{"value": …}` object is
-///     refused by Vibe's request model.
+///   * **`session/set_config_option` takes a plain string.** A `{"value": …}` object is refused
+///     as invalid params.
 public actor MistralClient {
     public struct Configuration: Sendable {
         public var executable: String
@@ -132,7 +131,7 @@ public actor MistralClient {
                     "name": .string(configuration.clientName),
                     "version": .string(configuration.clientVersion),
                 ]),
-                // Empty on purpose, as for Grok. `fs` or `terminal` would hand Vibe's file and
+                // Empty on purpose. `fs` or `terminal` would hand Vibe's file and
                 // shell work to Bloom, and `elicitation` would switch on a question tool Bloom
                 // has no wire to answer.
                 "clientCapabilities": .object([:]),
