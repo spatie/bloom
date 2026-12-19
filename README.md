@@ -19,7 +19,8 @@ Or [download the disk image](https://runbloom.app/download) and drag Bloom to Ap
 checks for updates from inside the app.
 
 Install at least one supported agent CLI on your Mac: [Claude Code](https://claude.com/claude-code)
-(`claude`), [Codex](https://developers.openai.com/codex/cli) (`codex`), or Grok (`grok`). Bloom uses
+(`claude`), [Codex](https://developers.openai.com/codex/cli) (`codex`), Grok (`grok`), or
+[Mistral Vibe](https://docs.mistral.ai/vibe/code/cli) (`vibe-acp`). Bloom uses
 the CLI you choose for each conversation. Git is required; [GitHub CLI](https://cli.github.com)
 (`gh`) enables pull request and checks features. Cursor and OpenCode can be detected in Settings but
 cannot run conversations yet.
@@ -202,7 +203,7 @@ app target, so also run `make build` when changing code. Follow the local test g
 
 - [Architecture and contributing](docs/ARCHITECTURE.md)
 - [Agent integration](docs/AGENTS-INTEGRATION.md)
-- [Claude Code protocol](docs/PROTOCOL.md), [Codex protocol](docs/CODEX.md), [Grok protocol](docs/GROK.md)
+- [Claude Code protocol](docs/PROTOCOL.md), [Codex protocol](docs/CODEX.md), [Grok protocol](docs/GROK.md), [Mistral Vibe protocol](docs/MISTRAL.md)
 - [MCP bridge](docs/BRIDGE.md)
 - [Release process](RELEASING.md)
 

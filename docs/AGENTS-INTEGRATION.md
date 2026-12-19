@@ -18,6 +18,7 @@ log, put on the pasteboard, or included in an error message. When a field is mis
 | Claude Code | `claude` | `claude --version` | `2.1.234 (Claude Code)` |
 | Codex | `codex` | `codex --version` | `codex-cli 0.147.0` |
 | Grok | `grok` | `grok --version` | `grok 1.0.24 (68e414c661e3) [alpha]` |
+| Mistral Vibe | `vibe-acp` | `vibe-acp --version` | `vibe-acp 3.2.7` (read 2026-12-19) |
 | Cursor | `cursor-agent` | `cursor-agent --version` | not installed here |
 | OpenCode | `opencode` | `opencode --version` | not installed here |
 
@@ -78,6 +79,24 @@ auth file is present. Config file to offer for opening: `~/.grok/config.toml`.
 
 Login command: `grok login`.
 
+## Mistral Vibe
+
+Read 2026-12-19 against 3.2.7; see `docs/MISTRAL.md` for where each fact comes from. The
+executable is `vibe-acp`, not `vibe`, because it answers `--version` and `--setup` as well as
+speaking ACP.
+
+Account facts are thinner than for the others. The browser sign-in's tokens are in
+`~/.vibe/oidc_tokens.sealed.json`, encrypted with a key held in the keychain, so the account's
+email is not readable without the keychain and Bloom does not open it. What Bloom reads:
+`~/.vibe/auth_mechanism.json` (`mechanism` is `oidc` or `api_key`, neither secret), whether the
+sealed tokens file exists, and whether `~/.vibe/.env` assigns `MISTRAL_API_KEY` (a yes or no;
+the value is never kept). A `MISTRAL_API_KEY` in the environment means API key auth and takes
+precedence in what is displayed. The account row says "unknown". An API key the wizard stored in
+the keychain with no `auth_mechanism.json` beside it reads as signed out; that is a known gap.
+
+Config file: `~/.vibe/config.toml`. Login command: `vibe-acp --setup`. Profiles set `VIBE_HOME`
+and remove `MISTRAL_API_KEY`.
+
 ## Cursor and OpenCode
 
 Not installed here, so nothing about their auth files is verified. Detect the binary and show the
@@ -88,10 +107,11 @@ config directory is `~/.cursor` (exists here, holds `hooks.json`). OpenCode's is
 
 ## What Bloom can actually run
 
-Claude Code, Codex and Grok. The stream-json protocol in `PROTOCOL.md` is Claude Code's and
+Claude Code, Codex, Grok and Mistral Vibe. The stream-json protocol in `PROTOCOL.md` is Claude Code's and
 `AgentRunner` speaks it; the JSON-RPC app-server protocol in `CODEX.md` is Codex's and
 `CodexRunner` speaks it; ACP over `grok agent --no-leader stdio` in `GROK.md` is Grok's and
-`GrokRunner` speaks it. All three answer to `SessionRunner`, and `AgentKind.canRunWorkspaces` is
+`GrokRunner` speaks it; ACP over `vibe-acp` in `MISTRAL.md` is Mistral Vibe's and
+`MistralRunner` speaks it. All four answer to `SessionRunner`, and `AgentKind.canRunWorkspaces` is
 the one place that decides which backends a chat can be started on. Cursor and OpenCode are
 detected and configurable and neither has a runner, so neither is offered anywhere a chat is
 started. The UI must say so plainly rather than implying a connected CLI is a usable backend.
