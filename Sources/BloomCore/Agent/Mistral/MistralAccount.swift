@@ -69,28 +69,39 @@ public struct MistralAccount: Sendable, Hashable {
         return sentence
     }
 
-    /// Asks a short-lived `vibe-acp`: a session in Bloom's scratch directory, the two reads, and
-    /// the session deleted again so nothing is left in `vibe --resume`. Nil when Vibe could not be
-    /// asked, which Settings shows as "unknown" rather than as an error.
-    ///
-    /// The cap is on a process that never answers, not a measurement: the reads took 0.2 seconds
-    /// once the session was open, and opening one took about two.
+    /// Who is signed in, for Settings. Nil when Vibe could not be asked, which Settings shows as
+    /// "unknown" rather than as an error.
     public static func read(
         executable: String,
         cwd: String = AgentScratchDirectory.current(),
         makeClient: @escaping @Sendable (MistralClient.Configuration) -> MistralClient = MistralRunner.spawn
     ) async -> MistralAccount? {
-        let client = makeClient(MistralClient.Configuration(executable: executable, cwd: cwd))
+        let configuration = MistralClient.Configuration(executable: executable, cwd: cwd)
+        guard let answers = await ask(configuration, makeClient: makeClient) else { return nil }
+        return decode(identity: answers.identity, account: answers.account)
+    }
+
+    /// Asks a short-lived `vibe-acp`: a session in the configuration's directory, the two reads,
+    /// and the session deleted again so nothing is left in `vibe --resume`. Shared by Settings and
+    /// `MistralQuotaSource`, so the account and the allowance are one way of asking.
+    ///
+    /// The cap is on a process that never answers, not a measurement: the reads took 0.2 seconds
+    /// once the session was open, and opening one took about two.
+    static func ask(
+        _ configuration: MistralClient.Configuration,
+        makeClient: @Sendable (MistralClient.Configuration) -> MistralClient
+    ) async -> (identity: JSONValue?, account: JSONValue?)? {
+        let client = makeClient(configuration)
         defer { Task { await client.stop() } }
         do {
             try await client.start()
-            let session = try await client.newSession(cwd: cwd)
+            let session = try await client.newSession(cwd: configuration.cwd)
             let params = JSONValue.object(["sessionId": .string(session.id)])
             let identity = try? await client.send("_identity/read", params: params, timeout: .seconds(30))
             let account = try? await client.send("_account/read", params: params, timeout: .seconds(30))
             await client.deleteSession(session.id)
             guard identity != nil || account != nil else { return nil }
-            return decode(identity: identity, account: account)
+            return (identity, account)
         } catch {
             return nil
         }
@@ -101,7 +112,7 @@ public struct MistralAccount: Sendable, Hashable {
         return value
     }
 
-    private static func parseDate(_ text: String) -> Date? {
+    static func parseDate(_ text: String) -> Date? {
         let formatter = ISO8601DateFormatter()
         if let date = formatter.date(from: text) { return date }
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
