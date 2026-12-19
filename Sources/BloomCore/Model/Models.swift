@@ -748,6 +748,7 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
     case claudeCode
     case codex
     case grok
+    case mistral
     case cursor
     case openCode
 
@@ -758,6 +759,7 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
         case .claudeCode: "Claude Code"
         case .codex: "Codex"
         case .grok: "Grok"
+        case .mistral: "Mistral Vibe"
         case .cursor: "Cursor"
         case .openCode: "OpenCode"
         }
@@ -768,6 +770,9 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
         case .claudeCode: "claude"
         case .codex: "codex"
         case .grok: "grok"
+        // Not `vibe`: `vibe-acp` answers `--version` and `--setup` as well as speaking ACP, so
+        // one executable covers detection, sign-in and the chat. See docs/MISTRAL.md.
+        case .mistral: "vibe-acp"
         case .cursor: "cursor-agent"
         case .openCode: "opencode"
         }
@@ -784,6 +789,7 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
         case .claudeCode: return "\(home)/.claude/settings.json"
         case .codex: return "\(home)/.codex/config.toml"
         case .grok: return "\(home)/.grok/config.toml"
+        case .mistral: return "\(home)/.vibe/config.toml"
         case .cursor: return "\(home)/.cursor"
         case .openCode: return "\(home)/.opencode"
         }
@@ -800,20 +806,21 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
         switch self {
         case .claudeCode: ["auth", "login"]
         case .codex, .grok, .cursor: ["login"]
+        case .mistral: ["--setup"]
         case .openCode: ["auth", "login"]
         }
     }
 
     /// Whether Bloom can actually drive a chat with it.
     ///
-    /// Three, now. `AgentRunner` speaks Claude Code's stream-json, `CodexRunner` speaks Codex's
-    /// JSON-RPC, and `GrokRunner` speaks Grok's ACP over stdio. All three answer to
-    /// `SessionRunner`. Cursor and OpenCode are detected and configurable so the settings screen
-    /// can be honest about what is installed, and neither has a runner, so neither is offered
-    /// anywhere a chat is started.
+    /// Four, now. `AgentRunner` speaks Claude Code's stream-json, `CodexRunner` speaks Codex's
+    /// JSON-RPC, and `GrokRunner` and `MistralRunner` speak Grok's and Mistral Vibe's ACP over
+    /// stdio. All four answer to `SessionRunner`. Cursor and OpenCode are detected and
+    /// configurable so the settings screen can be honest about what is installed, and neither
+    /// has a runner, so neither is offered anywhere a chat is started.
     public var canRunWorkspaces: Bool {
         switch self {
-        case .claudeCode, .codex, .grok: true
+        case .claudeCode, .codex, .grok, .mistral: true
         case .cursor, .openCode: false
         }
     }
@@ -846,6 +853,9 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
     /// Codex's `turn/steer` is. The TUI can interject; this wire has not been shown to. Queuing
     /// until the turn ends is the honest default, and a measurement that says otherwise flips this.
     ///
+    /// **Mistral Vibe: no**, until measured. Its `session/prompt` also stays open for the whole
+    /// turn, and a second one while it runs is not a call Vibe documents.
+    ///
     /// **Cursor and OpenCode: no**, and not as a judgement about the CLIs. Neither has a runner,
     /// so there is no turn to write into and no wire to write on. This answers `false` for the
     /// same reason `canRunWorkspaces` does, and a backend that grows a runner has to measure this
@@ -859,7 +869,7 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
     public var acceptsMidTurnMessage: Bool {
         switch self {
         case .claudeCode, .codex: true
-        case .grok, .cursor, .openCode: false
+        case .grok, .mistral, .cursor, .openCode: false
         }
     }
 

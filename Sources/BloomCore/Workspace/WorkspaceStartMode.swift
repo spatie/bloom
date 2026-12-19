@@ -37,7 +37,7 @@ public enum WorkspaceStartMode: String, CaseIterable, Identifiable, Sendable {
         switch agent {
         case .claudeCode: return .claudeCLI
         case .codex: return .codexCLI
-        case .cursor, .openCode, .grok: return .chat
+        case .cursor, .openCode, .grok, .mistral: return .chat
         }
     }
 

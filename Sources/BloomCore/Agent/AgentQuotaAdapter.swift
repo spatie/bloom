@@ -24,6 +24,7 @@ public enum AgentQuotaAdapters {
         ClaudeCodeQuotaAdapter.self,
         ClaudeCodeUsageAdapter.self,
         CodexQuotaAdapter.self,
+        MistralQuotaAdapter.self,
     ]
 
     /// Reads a `rate_limit_event` line from any backend.

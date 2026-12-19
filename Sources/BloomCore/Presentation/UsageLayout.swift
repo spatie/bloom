@@ -68,7 +68,7 @@ public struct UsageLayout: Codable, Sendable, Hashable {
         expandedProviders = try container.decodeIfPresent(Set<AgentKind>.self, forKey: .expandedProviders) ?? []
     }
 
-    /// The two providers that publish an allowance, in the order `AgentKind` declares them.
+    /// The providers that publish an allowance, in the order `AgentKind` declares them.
     public static let defaultProviderOrder: [AgentKind] = AgentKind.allCases.filter(\.publishesUsage)
 
     // MARK: - Reading
@@ -305,7 +305,7 @@ extension AgentKind {
     /// `AgentQuotaSources`, which is the list this has to agree with.
     public var publishesUsage: Bool {
         switch self {
-        case .claudeCode, .codex: true
+        case .claudeCode, .codex, .mistral: true
         case .grok, .cursor, .openCode: false
         }
     }

@@ -39,6 +39,7 @@ public enum ProviderCredentialEnvironment {
         case .claudeCode, .cursor, .openCode: "ANTHROPIC_API_KEY"
         case .codex: "OPENAI_API_KEY"
         case .grok: "XAI_API_KEY"
+        case .mistral: "MISTRAL_API_KEY"
         }
     }
 
@@ -51,6 +52,8 @@ public enum ProviderCredentialEnvironment {
             ["OPENAI_API_KEY", "OPENAI_API_TOKEN", "OPENAI_KEY", "CODEX_API_KEY"]
         case .grok:
             ["XAI_API_KEY", "XAI_API_TOKEN", "GROK_API_KEY"]
+        case .mistral:
+            ["MISTRAL_API_KEY"]
         case .cursor:
             ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CURSOR_API_KEY"]
         case .openCode:

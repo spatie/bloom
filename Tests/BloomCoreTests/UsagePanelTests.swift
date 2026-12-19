@@ -376,15 +376,15 @@ struct UsageLayoutTests {
     @Test("a provider dropped on another lands on the side the drag came from")
     func providerOrder() {
         var layout = UsageLayout()
-        #expect(layout.orderedProviders() == [.claudeCode, .codex])
+        #expect(layout.orderedProviders() == [.claudeCode, .codex, .mistral])
 
         // Dragged down onto Codex, so it lands after it.
         layout.moveProvider(.claudeCode, toward: .codex)
-        #expect(layout.orderedProviders() == [.codex, .claudeCode])
+        #expect(layout.orderedProviders() == [.codex, .claudeCode, .mistral])
 
         // And dragged back up onto Codex, so it lands before it again.
         layout.moveProvider(.claudeCode, toward: .codex)
-        #expect(layout.orderedProviders() == [.claudeCode, .codex])
+        #expect(layout.orderedProviders() == [.claudeCode, .codex, .mistral])
 
         // The menu bar reads the same order, so the strip follows the cards.
         let metrics = UsageCatalogue.metrics(quotas: [
@@ -489,6 +489,16 @@ struct SVGPathTests {
             #expect(mark.bounds.width > 50)
         }
         #expect(ProviderMark.path(for: .cursor) == nil)
+    }
+
+    @Test("Vibe's pixel mark spans the same eighty points as the other two")
+    func mistralMark() throws {
+        let mark = try #require(ProviderMark.path(for: .mistral))
+        #expect(mark.bounds.minX == 10 && mark.bounds.maxX == 90)
+        #expect(mark.bounds.minY >= 0 && mark.bounds.maxY <= 100)
+        #expect(abs(mark.bounds.midY - 50) < 0.001)
+        let claude = try #require(ProviderMark.path(for: .claudeCode))
+        #expect(abs(mark.bounds.width - claude.bounds.width) < 2)
     }
 }
 

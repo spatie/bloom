@@ -57,7 +57,7 @@ public struct SetupProbe: Sendable {
     public func check(_ tool: SetupTool) async -> SetupCheck {
         switch tool {
         case .git: await SetupCheck(tool: tool, outcome: gitOutcome())
-        case .claudeCode, .codex, .grok: await SetupCheck(tool: tool, outcome: agentOutcome(tool))
+        case .claudeCode, .codex, .grok, .mistral: await SetupCheck(tool: tool, outcome: agentOutcome(tool))
         case .gitHub: await SetupCheck(tool: tool, outcome: gitHubOutcome())
         case .gitLab: await SetupCheck(tool: tool, outcome: gitLabOutcome())
         }

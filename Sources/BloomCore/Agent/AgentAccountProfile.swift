@@ -24,6 +24,7 @@ public enum AgentAccountEnvironment {
             ]
         case .codex: return ["-u", "OPENAI_API_KEY", "-u", "CODEX_API_KEY", "CODEX_HOME=\(home)"]
         case .grok: return ["-u", "XAI_API_KEY", "GROK_HOME=\(home)"]
+        case .mistral: return ["-u", "MISTRAL_API_KEY", "VIBE_HOME=\(home)"]
         case .cursor, .openCode: return []
         }
     }
@@ -45,6 +46,9 @@ public enum AgentAccountEnvironment {
         case .grok:
             result.removeValue(forKey: "XAI_API_KEY")
             result["GROK_HOME"] = home
+        case .mistral:
+            result.removeValue(forKey: "MISTRAL_API_KEY")
+            result["VIBE_HOME"] = home
         case .cursor, .openCode:
             break
         }

@@ -274,6 +274,8 @@ public actor AgentCatalog {
                 version: version,
                 apiKeyIsSet: !(key ?? "").isEmpty
             )
+        case .mistral:
+            details = await readMistralDetails(executablePath: executablePath, version: version)
         case .cursor, .openCode:
             // Their auth file formats are not verified, so claiming an account would be a guess.
             details = []

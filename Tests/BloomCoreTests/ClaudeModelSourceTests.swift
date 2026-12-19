@@ -25,7 +25,7 @@ struct ClaudeModelSourceTests {
 
     @Test("the menu's other backends are unchanged, and Claude's is the CLI")
     func registered() {
-        #expect(Set(AgentModelSource.live().keys) == [.claudeCode, .codex, .grok])
+        #expect(Set(AgentModelSource.live().keys) == [.claudeCode, .codex, .grok, .mistral])
     }
 
     @Test("a newly released Sonnet remains selectable while Claude Code lists the previous one")

@@ -182,7 +182,7 @@ public enum UsageCatalogue {
             case .weekly: return name.map { "\($0) Weekly" } ?? "Weekly"
             case .other: return name.map { "\($0) \(window.label)" } ?? window.label
             }
-        case .grok, .cursor, .openCode:
+        case .grok, .mistral, .cursor, .openCode:
             return window.label
         }
     }
@@ -225,10 +225,10 @@ public enum UsageCatalogue {
     }
 
     /// Starred for the menu bar before anybody has touched a star: each provider's session and
-    /// week, which is what the strip exists to show.
+    /// week, which is what the strip exists to show, and Mistral's month, its only window.
     public static func isPinnedByDefault(_ id: UsageMetricID) -> Bool {
         let key = keyPart(of: id)
-        return ["five_hour", "seven_day", "session", "weekly"].contains(key)
+        return ["five_hour", "seven_day", "session", "weekly", "monthly"].contains(key)
     }
 
     static func rank(_ metric: UsageMetric) -> (Int, String) {

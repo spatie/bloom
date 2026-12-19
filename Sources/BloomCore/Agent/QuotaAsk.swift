@@ -255,7 +255,7 @@ public struct CodexQuotaSource: AgentQuotaSource {
 /// panel knows how many there are.
 public enum AgentQuotaSources {
     public static func all() -> [any AgentQuotaSource] {
-        [ClaudeCodeQuotaSource(), CodexQuotaSource()]
+        [ClaudeCodeQuotaSource(), CodexQuotaSource(), MistralQuotaSource()]
     }
 
     /// Asks every provider at once and reads whatever answered.
