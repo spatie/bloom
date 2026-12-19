@@ -274,7 +274,10 @@ public actor AgentCatalog {
                 version: version,
                 apiKeyIsSet: !(key ?? "").isEmpty
             )
-        case .mistral, .cursor, .openCode:
+        case .mistral:
+            let key = ProcessInfo.processInfo.environment["MISTRAL_API_KEY"]
+            details = mistralDetails(auth: readMistralAuth(), version: version, apiKeyIsSet: !(key ?? "").isEmpty)
+        case .cursor, .openCode:
             // Their auth file formats are not verified, so claiming an account would be a guess.
             details = []
         }

@@ -210,3 +210,27 @@ struct MistralPermissionTests {
         #expect(MistralPermission.ask(for: plain).requestID.hasPrefix("mistral:"))
     }
 }
+
+@Suite("Mistral account")
+struct MistralAccountTests {
+    @Test("only whether .env names the key leaves the file, and an empty assignment is no key")
+    func envKey() {
+        #expect(AgentCatalog.envNamesAPIKey(Data("MISTRAL_API_KEY=abc\n".utf8)))
+        #expect(AgentCatalog.envNamesAPIKey(Data("export MISTRAL_API_KEY=\"abc\"".utf8)))
+        #expect(!AgentCatalog.envNamesAPIKey(Data("MISTRAL_API_KEY=\n".utf8)))
+        #expect(!AgentCatalog.envNamesAPIKey(Data("OTHER=1\n".utf8)))
+    }
+
+    @Test("signed out shows nothing; a sign-in shows the method and never a value")
+    func details() {
+        #expect(AgentCatalog.mistralDetails(auth: .init(), version: "3.2.7", apiKeyIsSet: false).isEmpty)
+        let oidc = AgentCatalog.mistralDetails(
+            auth: .init(mechanism: "oidc", hasBrowserSignIn: true), version: "3.2.7", apiKeyIsSet: false
+        )
+        #expect(oidc.first { $0.label == "Login method" }?.value == "Mistral sign-in")
+        #expect(oidc.first { $0.label == "Account" }?.value == "unknown")
+        let key = AgentCatalog.mistralDetails(auth: .init(), version: nil, apiKeyIsSet: true)
+        #expect(key.first { $0.label == "Login method" }?.value == "API key (MISTRAL_API_KEY set)")
+        #expect(AgentCatalog.decodeMistralMechanism(Data(#"{"version":1,"mechanism":"api_key"}"#.utf8)) == "api_key")
+    }
+}
