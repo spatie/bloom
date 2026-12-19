@@ -5,13 +5,13 @@ import Foundation
 /// Kept beside the backend rather than in `AgentCatalog.swift`, so the shared file carries one
 /// `case` for Mistral and nothing else to conflict on.
 ///
-/// **What can be shown is less than for the other three**, and the reason is where Vibe keeps
-/// things (docs/MISTRAL.md). The browser sign-in's tokens are in
-/// `~/.vibe/oidc_tokens.sealed.json`, encrypted with a key in the keychain, so the account's email
-/// is not in any file Bloom can read without opening the keychain, and Bloom does not. What is
-/// readable and not secret is `auth_mechanism.json`, which records whether the user chose the
-/// browser sign-in or an API key, and the existence of the sealed tokens or of a key's name in
-/// `.env`. The key's value is never read into anything that is kept.
+/// **Two sources, because no file says who is signed in.** The browser sign-in's tokens are in
+/// the keychain, so the account's email is not in any file Bloom can read, and Bloom does not open
+/// the keychain. What is readable and not secret is `auth_mechanism.json`, which records whether
+/// the user chose the browser sign-in or an API key, and the existence of sealed tokens or of a
+/// key's name in `.env`; the key's value is never read into anything that is kept. That decides
+/// whether Vibe is signed in at all. Who, on which plan and how much of its allowance is used is
+/// then Vibe's own answer, asked over ACP. See `MistralAccount`.
 extension AgentCatalog {
     static var mistralHome: String { "\(NSHomeDirectory())/.vibe" }
 
@@ -63,15 +63,35 @@ extension AgentCatalog {
 
     /// The account table for Vibe, or empty when nothing says it is signed in, which Settings
     /// and the welcome window read as "needs sign-in".
-    public static func mistralDetails(auth: MistralAuth, version: String?, apiKeyIsSet: Bool) -> [AgentDetail] {
+    /// Reads the files, and asks Vibe for the account only when they say it is signed in: a
+    /// signed out Vibe would only refuse the session.
+    static func readMistralDetails(executablePath: String, version: String?) async -> [AgentDetail] {
+        let auth = readMistralAuth()
+        let key = ProcessInfo.processInfo.environment["MISTRAL_API_KEY"]
+        let apiKeyIsSet = !(key ?? "").isEmpty
         guard !auth.isEmpty || apiKeyIsSet else { return [] }
-        return [
+        let account = await MistralAccount.read(executable: executablePath)
+        return mistralDetails(auth: auth, version: version, apiKeyIsSet: apiKeyIsSet, account: account)
+    }
+
+    public static func mistralDetails(
+        auth: MistralAuth, version: String?, apiKeyIsSet: Bool, account: MistralAccount? = nil
+    ) -> [AgentDetail] {
+        guard !auth.isEmpty || apiKeyIsSet else { return [] }
+        var details = [
             AgentDetail(label: "Version", value: version ?? unknown),
             AgentDetail(label: "Provider", value: "Mistral AI"),
             AgentDetail(label: "Login method", value: mistralLoginMethod(auth: auth, apiKeyIsSet: apiKeyIsSet)),
-            // In the sealed tokens, which Bloom does not open. See the head of this file.
-            AgentDetail(label: "Account", value: unknown),
+            AgentDetail(label: "Account", value: account?.email ?? account?.name ?? unknown),
         ]
+        if let organisation = account?.organisation {
+            details.append(AgentDetail(label: "Organisation", value: organisation))
+        }
+        if let plan = account?.plan { details.append(AgentDetail(label: "Plan", value: plan)) }
+        if let allowance = account?.allowanceSentence() {
+            details.append(AgentDetail(label: "Allowance", value: allowance))
+        }
+        return details
     }
 
     static func mistralLoginMethod(auth: MistralAuth, apiKeyIsSet: Bool) -> String {
