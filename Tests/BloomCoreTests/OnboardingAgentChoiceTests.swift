@@ -6,13 +6,15 @@ struct OnboardingAgentChoiceTests {
     private func report(
         claude: SetupOutcome = .ready(detail: nil),
         codex: SetupOutcome = .ready(detail: nil),
-        grok: SetupOutcome = .missing
+        grok: SetupOutcome = .missing,
+        mistral: SetupOutcome = .missing
     ) -> SetupReport {
         SetupReport(checks: [
             SetupCheck(tool: .git, outcome: .ready(detail: nil)),
             SetupCheck(tool: .claudeCode, outcome: claude),
             SetupCheck(tool: .codex, outcome: codex),
             SetupCheck(tool: .grok, outcome: grok),
+            SetupCheck(tool: .mistral, outcome: mistral),
             SetupCheck(tool: .gitHub, outcome: .ready(detail: nil)),
         ])
     }
@@ -33,6 +35,7 @@ struct OnboardingAgentChoiceTests {
         #expect(!OnboardingAgentChoice.isOffered(in: report(codex: .missing)))
         #expect(!OnboardingAgentChoice.isOffered(in: report(codex: .needsSignIn(detail: nil))))
         #expect(OnboardingAgentChoice.candidates(in: report(grok: .ready(detail: nil))).count == 3)
+        #expect(OnboardingAgentChoice.candidates(in: report(mistral: .ready(detail: nil))) == [.claudeCode, .codex, .mistral])
     }
 
     @Test("Not offered while an agent row is still being looked at")

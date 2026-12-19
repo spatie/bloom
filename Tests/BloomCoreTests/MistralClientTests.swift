@@ -167,6 +167,9 @@ struct MistralModelTests {
         #expect(!MistralModelRank.recognises("opus"))
         #expect(!MistralModelRank.recognises("mistralish"))
         #expect(ModelIdentifier.resolve("mistral-large-4-0").kind == .mistral)
+        #expect(ModelIdentifier.resolve("mistral:devstral-small") == ModelIdentifier(
+            model: "devstral-small", kind: .mistral, namesBackend: true
+        ))
     }
 
     @Test("thinking levels become efforts, with xhigh spelt out")

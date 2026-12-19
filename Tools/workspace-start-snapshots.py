@@ -54,7 +54,7 @@ else:
     print('No opening prompt argument.',flush=True)
 print('\\nFixture idle. No network or agent tools are available.',flush=True)
 '''.replace('PYTHON',sys.executable).replace('ROOT',str(ROOT))
-for agent in ('claude','codex','grok','cursor-agent','opencode'):
+for agent in ('claude','codex','grok','vibe-acp','cursor-agent','opencode'):
     file=BIN/agent
     file.write_text(fixture)
     file.chmod(0o755)

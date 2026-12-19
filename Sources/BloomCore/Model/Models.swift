@@ -813,15 +813,15 @@ public enum AgentKind: String, Sendable, Codable, CaseIterable, Identifiable {
 
     /// Whether Bloom can actually drive a chat with it.
     ///
-    /// Three, now. `AgentRunner` speaks Claude Code's stream-json, `CodexRunner` speaks Codex's
-    /// JSON-RPC, and `GrokRunner` speaks Grok's ACP over stdio. All three answer to
-    /// `SessionRunner`. Cursor and OpenCode are detected and configurable so the settings screen
-    /// can be honest about what is installed, and neither has a runner, so neither is offered
-    /// anywhere a chat is started.
+    /// Four, now. `AgentRunner` speaks Claude Code's stream-json, `CodexRunner` speaks Codex's
+    /// JSON-RPC, and `GrokRunner` and `MistralRunner` speak Grok's and Mistral Vibe's ACP over
+    /// stdio. All four answer to `SessionRunner`. Cursor and OpenCode are detected and
+    /// configurable so the settings screen can be honest about what is installed, and neither
+    /// has a runner, so neither is offered anywhere a chat is started.
     public var canRunWorkspaces: Bool {
         switch self {
-        case .claudeCode, .codex, .grok: true
-        case .mistral, .cursor, .openCode: false
+        case .claudeCode, .codex, .grok, .mistral: true
+        case .cursor, .openCode: false
         }
     }
 
