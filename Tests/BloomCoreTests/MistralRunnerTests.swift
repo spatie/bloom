@@ -56,7 +56,7 @@ private func sent(_ process: ScriptedCodexProcess, _ method: String) -> [JSONVal
 }
 
 private func toolCallLine(id: String) -> String {
-    GrokOutgoing.notification(method: "session/update", params: .object([
+    MistralOutgoing.notification(method: "session/update", params: .object([
         "sessionId": .string("sess-1"),
         "update": .object([
             "sessionUpdate": .string("tool_call"),

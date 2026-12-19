@@ -106,7 +106,7 @@ public actor MistralModelCatalog {
                 let session = try await client.newSession(cwd: cwd)
                 await client.deleteSession(session.id)
                 return session.models
-            } catch let error as GrokRPCError {
+            } catch let error as MistralRPCError {
                 // Signed out is the usual reason, and the menu should say how to fix it.
                 throw MistralSessionRefusal(error)
             }

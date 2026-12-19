@@ -5,8 +5,9 @@ import Synchronization
 ///
 /// `GrokRunner`'s shape, copied rather than shared: a long lived process, the session id
 /// persisted the moment it arrives so a restarted app can resume, every event written to the
-/// store before it reaches the UI, and the same permission bookkeeping. A shared base would mean
-/// rewriting upstream's Grok runner, which is the file a rebase would then conflict on.
+/// store before it reaches the UI, and the same permission bookkeeping. Copied, like the wire
+/// types beneath it, so that either backend can change with the CLI it drives without moving
+/// the other.
 ///
 /// What is Vibe's own:
 ///
@@ -41,8 +42,8 @@ public actor MistralRunner: SessionRunner {
     private var wireModel: String { ModelIdentifier.resolve(session.model).model }
 
     private struct Approval {
-        let request: GrokPermissionRequest
-        let call: GrokToolCall
+        let request: MistralPermissionRequest
+        let call: MistralToolCall
     }
 
     private var approvals: [String: Approval] = [:]
@@ -139,7 +140,7 @@ public actor MistralRunner: SessionRunner {
         try handle.check(generation)
 
         if deliveryID == nil {
-            if let recording { await persist(kind: .crew, payload: recording) } else { await persist(kind: .user, payload: GrokRunner.userPayload(text)) }
+            if let recording { await persist(kind: .crew, payload: recording) } else { await persist(kind: .user, payload: Self.userPayload(text)) }
         }
         try handle.check(generation)
 
@@ -251,13 +252,13 @@ public actor MistralRunner: SessionRunner {
     private func openSession(on client: MistralClient) async throws -> String {
         if let vibeSessionID { return vibeSessionID }
 
-        let servers = BridgeRegistration.grokServers(bridge)
+        let servers = BridgeRegistration.mistralServers(bridge)
         let opened: MistralSession
         do {
             if let stored = session.agentSessionID, !stored.isEmpty {
                 do {
                     opened = try await client.resumeSession(stored, cwd: workspacePath, mcpServers: servers)
-                } catch let error as GrokRPCError {
+                } catch let error as MistralRPCError {
                     // A refused sign-in is the account, not the thread, and a new session would
                     // only be refused the same way and throw away the thread id on the way.
                     if MistralSessionRefusal.needsSignIn(error) { throw error }
@@ -268,7 +269,7 @@ public actor MistralRunner: SessionRunner {
             } else {
                 opened = try await client.newSession(cwd: workspacePath, mcpServers: servers)
             }
-        } catch let error as GrokRPCError {
+        } catch let error as MistralRPCError {
             throw MistralSessionRefusal(error)
         }
 
@@ -320,7 +321,7 @@ public actor MistralRunner: SessionRunner {
     private func tolerating(_ call: () async throws -> Void) async throws {
         do {
             try await call()
-        } catch let error as GrokClientError {
+        } catch let error as MistralClientError {
             switch error {
             case .connectionClosed, .notInitialized: throw error
             case .timedOut, .unexpectedResult: return
@@ -395,7 +396,7 @@ public actor MistralRunner: SessionRunner {
 
     // MARK: - Asking
 
-    private func ask(_ request: GrokPermissionRequest) async {
+    private func ask(_ request: MistralPermissionRequest) async {
         let call = translation.call(answering: request)
         let ask = MistralPermission.ask(for: request, call: call, connectionID: permissionConnectionID)
         pending.add(ask)
@@ -469,6 +470,22 @@ public actor MistralRunner: SessionRunner {
 
     // MARK: - Storage
 
+    /// The user's message, stored in Claude Code's stream-json shape so the transcript reads it
+    /// back the way it reads every other backend's.
+    static func userPayload(_ text: String) -> Data {
+        let json = JSONValue.object([
+            "type": .string("user"),
+            "message": .object([
+                "role": .string("user"),
+                "content": .array([.object([
+                    "type": .string("text"),
+                    "text": .string(text),
+                ])]),
+            ]),
+        ])
+        return Data(json.compactJSON.utf8)
+    }
+
     @discardableResult
     private func persist(kind: MessageKind, payload: Data, refID: String? = nil) async -> Message? {
         do {
@@ -527,14 +544,14 @@ public struct MistralSessionRefusal: Error, CustomStringConvertible, Equatable {
     public let message: String
     public let needsSignIn: Bool
 
-    init(_ error: GrokRPCError) {
+    init(_ error: MistralRPCError) {
         message = error.message
         needsSignIn = Self.needsSignIn(error)
     }
 
     /// ACP's "authentication required". Vibe 3.2.7 answers it with "Sign in to Mistral to
     /// continue." when no account or key is configured.
-    static func needsSignIn(_ error: GrokRPCError) -> Bool {
+    static func needsSignIn(_ error: MistralRPCError) -> Bool {
         error.code == -32000
     }
 

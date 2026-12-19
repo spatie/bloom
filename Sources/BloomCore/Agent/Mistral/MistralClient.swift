@@ -6,7 +6,7 @@ import Synchronization
 /// The same shape as `GrokClient`, for the same reasons: a long lived process with stdin held
 /// open, `session/prompt` held open for the whole turn so its reply is an event rather than
 /// something `send` waits on, and `session/request_permission` as a server to client request that
-/// has to be answered. The framing is Grok's (`GrokFrame`, `GrokOutgoing`), which is ACP's.
+/// has to be answered. The framing is JSON-RPC's, in `MistralFrame` and `MistralOutgoing`.
 ///
 /// Where Vibe differs, and each of these was read out of its source rather than assumed from
 /// Grok's (docs/MISTRAL.md has the detail):
@@ -68,10 +68,10 @@ public actor MistralClient {
     private var stderrTask: Task<Void, Never>?
 
     private var nextRequestID = 1
-    private var pending: [GrokRequestID: CheckedContinuation<JSONValue, Error>] = [:]
+    private var pending: [MistralRequestID: CheckedContinuation<JSONValue, Error>] = [:]
     /// Prompt requests are not waited on. Their ids live here so the reply becomes an event
     /// rather than resuming a continuation that would pin `send` to the whole turn.
-    private var promptIDs: Set<GrokRequestID> = []
+    private var promptIDs: Set<MistralRequestID> = []
     private var handshakeCompleted = false
     private var closedReason: String?
 
@@ -163,10 +163,10 @@ public actor MistralClient {
     public func send(
         _ method: String, params: JSONValue?, timeout: Duration = MistralClient.requestTimeout
     ) async throws -> JSONValue {
-        if let closedReason { throw GrokClientError.connectionClosed(closedReason) }
-        guard process != nil else { throw GrokClientError.notInitialized }
+        if let closedReason { throw MistralClientError.connectionClosed(closedReason) }
+        guard process != nil else { throw MistralClientError.notInitialized }
 
-        let id = GrokRequestID.number(nextRequestID)
+        let id = MistralRequestID.number(nextRequestID)
         nextRequestID += 1
 
         let watchdog = Task { [weak self] in
@@ -177,23 +177,23 @@ public actor MistralClient {
 
         return try await withCheckedThrowingContinuation { continuation in
             pending[id] = continuation
-            write(GrokOutgoing.request(id: id, method: method, params: params))
+            write(MistralOutgoing.request(id: id, method: method, params: params))
         }
     }
 
-    private func abandon(_ id: GrokRequestID, method: String, after timeout: Duration) {
+    private func abandon(_ id: MistralRequestID, method: String, after timeout: Duration) {
         guard let continuation = pending.removeValue(forKey: id) else { return }
         continuation.resume(
-            throwing: GrokClientError.timedOut(method: method, seconds: Int(timeout.components.seconds))
+            throwing: MistralClientError.timedOut(method: method, seconds: Int(timeout.components.seconds))
         )
     }
 
     public func notify(_ method: String, params: JSONValue?) {
-        write(GrokOutgoing.notification(method: method, params: params))
+        write(MistralOutgoing.notification(method: method, params: params))
     }
 
-    public func answer(_ id: GrokRequestID, with result: JSONValue) {
-        write(GrokOutgoing.response(id: id, result: result))
+    public func answer(_ id: MistralRequestID, with result: JSONValue) {
+        write(MistralOutgoing.response(id: id, result: result))
     }
 
     private func write(_ line: String) {
@@ -208,7 +208,7 @@ public actor MistralClient {
             "mcpServers": .array(mcpServers),
         ]))
         guard let session = MistralSession.decode(result) else {
-            throw GrokClientError.unexpectedResult(method: "session/new")
+            throw MistralClientError.unexpectedResult(method: "session/new")
         }
         return session
     }
@@ -243,13 +243,13 @@ public actor MistralClient {
     /// `.promptCompleted`, and the returned id is the turn id, because the ACP session id is
     /// stable across turns and cannot tell a cancelled prompt's reply from the next one's.
     @discardableResult
-    public func beginPrompt(sessionID: String, text: String) throws -> GrokRequestID {
-        if let closedReason { throw GrokClientError.connectionClosed(closedReason) }
-        guard process != nil else { throw GrokClientError.notInitialized }
-        let id = GrokRequestID.number(nextRequestID)
+    public func beginPrompt(sessionID: String, text: String) throws -> MistralRequestID {
+        if let closedReason { throw MistralClientError.connectionClosed(closedReason) }
+        guard process != nil else { throw MistralClientError.notInitialized }
+        let id = MistralRequestID.number(nextRequestID)
         nextRequestID += 1
         promptIDs.insert(id)
-        write(GrokOutgoing.request(
+        write(MistralOutgoing.request(
             id: id,
             method: "session/prompt",
             params: .object([
@@ -282,7 +282,7 @@ public actor MistralClient {
     private func readLines(from lines: AsyncThrowingStream<String, Error>) async {
         do {
             for try await line in lines {
-                guard let frame = GrokFrame.decode(line: line) else { continue }
+                guard let frame = MistralFrame.decode(line: line) else { continue }
                 handle(frame)
             }
             finish(reason: "The Mistral Vibe process ended")
@@ -298,11 +298,11 @@ public actor MistralClient {
         }
     }
 
-    private func handle(_ frame: GrokFrame) {
+    private func handle(_ frame: MistralFrame) {
         switch frame {
         case .response(let id, let result, _):
             if promptIDs.remove(id) != nil {
-                sink.yield(.promptCompleted(GrokPromptResult(
+                sink.yield(.promptCompleted(MistralPromptResult(
                     requestID: id,
                     sessionID: result["sessionId"]?.stringValue ?? "",
                     stopReason: result["stopReason"]?.stringValue ?? "end_turn",
@@ -314,7 +314,7 @@ public actor MistralClient {
 
         case .failure(let id, let error, _):
             if promptIDs.remove(id) != nil {
-                sink.yield(.promptCompleted(GrokPromptResult(
+                sink.yield(.promptCompleted(MistralPromptResult(
                     requestID: id,
                     sessionID: "",
                     stopReason: "refusal",
@@ -325,10 +325,10 @@ public actor MistralClient {
             pending.removeValue(forKey: id)?.resume(throwing: error)
 
         case .request(let request):
-            if let permission = GrokPermissionRequest.decode(request) {
+            if let permission = MistralPermissionRequest.decode(request) {
                 sink.yield(.permission(permission))
             } else {
-                write(GrokOutgoing.failure(
+                write(MistralOutgoing.failure(
                     id: request.id,
                     code: -32601,
                     message: "Bloom does not implement \(request.method)"
@@ -337,7 +337,7 @@ public actor MistralClient {
 
         case .notification(let notification):
             if notification.method == "session/update",
-               let update = GrokSessionUpdate.decode(params: notification.params) {
+               let update = MistralSessionUpdate.decode(params: notification.params) {
                 sink.yield(.update(update))
             } else {
                 sink.yield(.unknown(method: notification.method, raw: notification.raw))
@@ -355,7 +355,7 @@ public actor MistralClient {
         let waiters = pending
         pending.removeAll()
         for (_, continuation) in waiters {
-            continuation.resume(throwing: GrokClientError.connectionClosed(reason))
+            continuation.resume(throwing: MistralClientError.connectionClosed(reason))
         }
         promptIDs.removeAll()
 

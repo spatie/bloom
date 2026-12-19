@@ -141,7 +141,7 @@ struct MistralClientTests {
         )
         try await client.start()
         await client.stop()
-        await #expect(throws: GrokClientError.self) {
+        await #expect(throws: MistralClientError.self) {
             _ = try await client.beginPrompt(sessionID: "sess-1", text: "hello")
         }
     }
@@ -199,7 +199,7 @@ private actor MistralModelFetch {
 
     func fetch() throws -> [MistralModel] {
         attempts += 1
-        if attempts == 1 { throw GrokClientError.notInitialized }
+        if attempts == 1 { throw MistralClientError.notInitialized }
         return [MistralModel(id: "mistral-large-4-0", displayName: "Mistral Large 4")]
     }
 }
@@ -210,7 +210,7 @@ struct MistralModelCatalogTests {
     func retryAfterFailure() async throws {
         let source = MistralModelFetch()
         let catalog = MistralModelCatalog(fetch: { try await source.fetch() })
-        await #expect(throws: GrokClientError.notInitialized) {
+        await #expect(throws: MistralClientError.notInitialized) {
             try await catalog.models()
         }
         let models = try await catalog.models()

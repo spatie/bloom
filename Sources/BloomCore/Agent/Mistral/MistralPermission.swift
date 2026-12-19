@@ -13,7 +13,7 @@ public enum MistralPermission {
     /// The options that approve for the rest of this Vibe session, narrowest first.
     static let sessionOptionIDs = ["allow_always", "allow_session_exact", "allow_session_directory_recursive"]
 
-    public static func requestID(_ id: GrokRequestID, sessionID: String, connectionID: UUID) -> String {
+    public static func requestID(_ id: MistralRequestID, sessionID: String, connectionID: UUID) -> String {
         // RPC ids restart at one when the same session resumes in a new process.
         "mistral:\(connectionID.uuidString):\(sessionID):\(id.jsonLiteral)"
     }
@@ -21,8 +21,8 @@ public enum MistralPermission {
     /// - Parameter call: the request's tool call completed from the turn's earlier `tool_call`
     ///   update. See `MistralTranslation.call(answering:)`.
     public static func ask(
-        for request: GrokPermissionRequest,
-        call: GrokToolCall? = nil,
+        for request: MistralPermissionRequest,
+        call: MistralToolCall? = nil,
         connectionID: UUID = UUID()
     ) -> PermissionAsk {
         let call = call ?? request.toolCall
@@ -92,7 +92,7 @@ public enum MistralPermission {
     ///
     /// Vibe has no `reject_always`, so a deny that ends the turn is the same `reject_once` as one
     /// that does not. What ends the turn is `MistralRunner.answer` stopping it, not the answer.
-    public static func optionID(for decision: PermissionDecision, in request: GrokPermissionRequest, call: GrokToolCall? = nil) -> String? {
+    public static func optionID(for decision: PermissionDecision, in request: MistralPermissionRequest, call: MistralToolCall? = nil) -> String? {
         let offered = Set(request.options.map(\.id))
         let wanted: [String]
         switch decision {
@@ -111,10 +111,18 @@ public enum MistralPermission {
     }
 
     public static func selectedResult(optionID: String) -> JSONValue {
-        GrokPermission.selectedResult(optionID: optionID)
+        .object([
+            "outcome": .object([
+                "outcome": .string("selected"),
+                "optionId": .string(optionID),
+            ]),
+        ])
     }
 
-    public static let cancelledResult = GrokPermission.cancelledResult
+    /// Vibe files a cancelled outcome as a deny with no message to the model.
+    public static let cancelledResult = JSONValue.object([
+        "outcome": .object(["outcome": .string("cancelled")]),
+    ])
 
     private static func ruleContent(for input: JSONValue, path: String) -> String? {
         if let command = input["command"]?.stringValue, !command.isEmpty { return command }

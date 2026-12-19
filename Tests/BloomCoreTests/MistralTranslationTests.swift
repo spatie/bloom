@@ -12,7 +12,7 @@ private func vibeCall(
     title: String? = nil,
     rawInput: JSONValue? = nil,
     text: String? = nil
-) -> GrokSessionUpdate {
+) -> MistralSessionUpdate {
     var meta: [String: JSONValue] = [:]
     if let toolName { meta["tool_name"] = .string(toolName) }
     if let effectKind { meta["effect_kind"] = .string(effectKind) }
@@ -29,7 +29,7 @@ private func vibeCall(
         "_meta": meta.isEmpty ? nil : .object(meta),
     ]
     let params = JSONValue.object(["sessionId": .string("s"), "update": .object(omittingNil: members)])
-    return GrokSessionUpdate.decode(params: params)!
+    return MistralSessionUpdate.decode(params: params)!
 }
 
 private func toolUses(_ events: [AgentEvent]) -> [AgentToolUse] {
@@ -71,14 +71,14 @@ struct MistralTranslationTests {
             ("linear_create_issue", "tool", "linear_create_issue"),
         ]
         for (tool, effect, expected) in cases {
-            let call = GrokToolCall.decode(vibeCall("tool_call", toolName: tool, effectKind: effect).raw, isUpdate: false)
+            let call = MistralToolCall.decode(vibeCall("tool_call", toolName: tool, effectKind: effect).raw, isUpdate: false)
             #expect(MistralTranslation.toolName(for: call) == expected)
         }
     }
 
     @Test("a subagent's task is lifted onto the keys the Task row reads")
     func subagentInput() {
-        let call = GrokToolCall.decode(vibeCall(
+        let call = MistralToolCall.decode(vibeCall(
             "tool_call", toolName: "task", effectKind: "subagent",
             rawInput: .object(["task": .string("find it"), "agent": .string("explore")])
         ).raw, isUpdate: false)
@@ -113,9 +113,9 @@ struct MistralTranslationTests {
             "tool_call", toolName: "edit", effectKind: "file_edit", status: "pending",
             title: "Edit a.swift", rawInput: .object(["file_path": .string("/tmp/w/a.swift")])
         )))
-        let request = GrokPermissionRequest(
+        let request = MistralPermissionRequest(
             id: .number(3), sessionID: "s",
-            toolCall: GrokToolCall.decode(.object(["toolCallId": .string("call_1")]), isUpdate: false),
+            toolCall: MistralToolCall.decode(.object(["toolCallId": .string("call_1")]), isUpdate: false),
             options: [], raw: Data()
         )
         let call = translation.call(answering: request)
@@ -128,8 +128,8 @@ struct MistralTranslationTests {
     }
 
     /// Frames copied from a live `vibe-acp` 3.2.7 session on 2026-12-19, ids shortened.
-    private func live(_ json: String) -> GrokSessionUpdate {
-        GrokSessionUpdate.decode(params: JSONValue.parse(Data(json.utf8))!)!
+    private func live(_ json: String) -> MistralSessionUpdate {
+        MistralSessionUpdate.decode(params: JSONValue.parse(Data(json.utf8))!)!
     }
 
     @Test("a live edit's camelCase input lands on Claude Code's keys, with the absolute path")
@@ -178,13 +178,13 @@ struct MistralTranslationTests {
     @Test("usage reaches the result: context from usage_update, output from the prompt reply")
     func usage() {
         var translation = MistralTranslation()
-        _ = translation.translate(.update(GrokSessionUpdate.decode(params: .object([
+        _ = translation.translate(.update(MistralSessionUpdate.decode(params: .object([
             "sessionId": .string("s"),
             "update": .object([
                 "sessionUpdate": .string("usage_update"), "used": .integer(1200), "size": .integer(1_048_576),
             ]),
         ]))!))
-        let events = translation.translate(.promptCompleted(GrokPromptResult(
+        let events = translation.translate(.promptCompleted(MistralPromptResult(
             requestID: .number(2), sessionID: "s", stopReason: "end_turn",
             raw: .object(["stopReason": .string("end_turn"), "usage": .object(["outputTokens": .integer(40)])])
         )))
@@ -201,18 +201,18 @@ struct MistralTranslationTests {
 
 @Suite("Mistral permission")
 struct MistralPermissionTests {
-    private func request(_ ids: [(String, String)]) -> GrokPermissionRequest {
-        GrokPermissionRequest(
+    private func request(_ ids: [(String, String)]) -> MistralPermissionRequest {
+        MistralPermissionRequest(
             id: .number(1), sessionID: "s",
-            toolCall: GrokToolCall.decode(.object([
+            toolCall: MistralToolCall.decode(.object([
                 "toolCallId": .string("c"), "_meta": .object(["tool_name": .string("bash")]),
             ]), isUpdate: false),
-            options: ids.map { GrokPermissionOption(id: $0.0, name: $0.0, kind: $0.1) },
+            options: ids.map { MistralPermissionOption(id: $0.0, name: $0.0, kind: $0.1) },
             raw: Data()
         )
     }
 
-    private var plain: GrokPermissionRequest {
+    private var plain: MistralPermissionRequest {
         request([
             ("allow_once", "allow_once"),
             ("allow_always", "allow_always"),

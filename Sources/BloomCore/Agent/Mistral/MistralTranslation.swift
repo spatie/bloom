@@ -31,7 +31,7 @@ public struct MistralTranslation: Sendable {
 
     private var text = ""
     private var thought = ""
-    private var tools: [String: GrokToolCall] = [:]
+    private var tools: [String: MistralToolCall] = [:]
     private var textMessageID = ""
     private var thoughtMessageID = ""
 
@@ -47,7 +47,7 @@ public struct MistralTranslation: Sendable {
     /// `_meta.tool_name` first, which is Vibe's own name. Then `_meta.effect_kind`, Vibe's
     /// classification of what the call does, so a tool renamed in a later release still draws as
     /// the kind of thing it is. An unmapped name is kept, so a new tool still has a fallback row.
-    public static func toolName(for call: GrokToolCall) -> String {
+    public static func toolName(for call: MistralToolCall) -> String {
         let meta = call.json["_meta"] ?? .null
         let name = meta["tool_name"]?.stringValue ?? call.toolName
         switch name {
@@ -86,13 +86,13 @@ public struct MistralTranslation: Sendable {
         ("replaceAll", "replace_all"), ("maxMatches", "max_matches"),
     ]
 
-    /// Vibe's tool content mixes text with `diff` blocks, which Grok's flattening renders as the
-    /// diff's path. The diff is already in the input, so only the text is kept as the result.
-    static func textContent(_ call: GrokToolCall) -> GrokToolCall {
+    /// Vibe's tool content mixes text with `diff` blocks, which `MistralToolCall.contentText`
+    /// flattens to the diff's path. The diff is already in the input, so only the text is kept as the result.
+    static func textContent(_ call: MistralToolCall) -> MistralToolCall {
         guard let items = call.json["content"]?.arrayValue else { return call }
         let text = items.compactMap { $0["content"]?["text"]?.stringValue ?? $0["text"]?.stringValue }
             .joined(separator: "\n")
-        return GrokToolCall(
+        return MistralToolCall(
             id: call.id, title: call.title, kind: call.kind, status: call.status, toolName: call.toolName,
             rawInput: call.rawInput, rawOutput: call.rawOutput, contentText: text, path: call.path, json: call.json
         )
@@ -116,7 +116,7 @@ public struct MistralTranslation: Sendable {
     /// Vibe puts in `locations` wins for a file tool. Only a file tool gets `file_path`, because
     /// Vibe also puts a search's directory and a fetch's address in `locations`. A subagent's task
     /// is lifted onto `prompt`, which Bloom's Task presenter reads.
-    public static func input(for call: GrokToolCall) -> JSONValue {
+    public static func input(for call: MistralToolCall) -> JSONValue {
         var members = call.rawInput.objectValue ?? [:]
         for (camel, snake) in snakeCaseKeys where members[snake] == nil {
             if let value = members[camel] { members[snake] = value }
@@ -181,7 +181,7 @@ public struct MistralTranslation: Sendable {
     /// tool calls are not streamed to the client, so the request carries the call"): the name, the
     /// input and the title came on the `tool_call` update before it. A subagent's call carries all
     /// of it and has no earlier update, so what the request says wins wherever it says something.
-    public func call(answering request: GrokPermissionRequest) -> GrokToolCall {
+    public func call(answering request: MistralPermissionRequest) -> MistralToolCall {
         merged(request.toolCall, onto: tools[request.toolCall.id])
     }
 
@@ -193,7 +193,7 @@ public struct MistralTranslation: Sendable {
         return events
     }
 
-    private mutating func updateEvents(_ update: GrokSessionUpdate) -> [AgentEvent] {
+    private mutating func updateEvents(_ update: MistralSessionUpdate) -> [AgentEvent] {
         switch update.kind {
         case .text(let chunk):
             guard !chunk.isEmpty else { return [] }
@@ -302,7 +302,7 @@ public struct MistralTranslation: Sendable {
     /// A tool's result. Vibe streams a shell call's output as appended `content` text, so the
     /// whole of it is in `contentText` by the time the call finishes; `rawOutput` is the fallback
     /// for a tool that only reports a value.
-    private func toolResult(for call: GrokToolCall) -> [AgentEvent] {
+    private func toolResult(for call: MistralToolCall) -> [AgentEvent] {
         let text = Self.resultText(for: call)
         let display = text == "null" ? "" : text
         let refused = call.status == "cancelled"
@@ -326,7 +326,7 @@ public struct MistralTranslation: Sendable {
     /// line from notes.txt"); a shell call shows its streamed output, or, when it printed while
     /// nothing was streaming, the `stdout` and `stderr` of its `rawOutput` rather than that object
     /// as JSON. Anything else shows Vibe's text, then the raw output.
-    static func resultText(for call: GrokToolCall) -> String {
+    static func resultText(for call: MistralToolCall) -> String {
         let output = call.rawOutput
         if toolName(for: call) == "Read", let content = output["content"]?.stringValue { return content }
         if !call.contentText.isEmpty { return call.contentText }
@@ -341,7 +341,7 @@ public struct MistralTranslation: Sendable {
     /// only appends to what it holds", so `content` is appended, never replaced: a shell call's
     /// output arrives in pieces and a replacement would keep only the last of them. Fields an
     /// update leaves out keep what the call already had.
-    private func merged(_ incoming: GrokToolCall, onto existing: GrokToolCall?) -> GrokToolCall {
+    private func merged(_ incoming: MistralToolCall, onto existing: MistralToolCall?) -> MistralToolCall {
         guard let existing else { return incoming }
         let before = existing.contentText
         let added = incoming.contentText
@@ -350,7 +350,7 @@ public struct MistralTranslation: Sendable {
             // A running call streams raw output, newlines and all. A finished one adds a block.
             : incoming.status == "in_progress" || before.hasSuffix("\n") ? before + added
             : before + "\n" + added
-        return GrokToolCall(
+        return MistralToolCall(
             id: incoming.id.isEmpty ? existing.id : incoming.id,
             title: incoming.title.isEmpty ? existing.title : incoming.title,
             kind: incoming.kind.isEmpty ? existing.kind : incoming.kind,
@@ -372,7 +372,7 @@ public struct MistralTranslation: Sendable {
         return .object(members)
     }
 
-    private func result(for prompt: GrokPromptResult) -> AgentResult {
+    private func result(for prompt: MistralPromptResult) -> AgentResult {
         let summary = prompt.isError ? prompt.raw["message"]?.stringValue ?? "" : ""
         let subtype = prompt.wasCancelled ? "error_during_execution"
             : prompt.isError ? prompt.stopReason
@@ -385,7 +385,7 @@ public struct MistralTranslation: Sendable {
             durationMS: 0,
             numTurns: 1,
             stopReason: prompt.stopReason,
-            raw: GrokTranslation.resultLine(
+            raw: Self.resultLine(
                 subtype: subtype,
                 isError: prompt.isError,
                 summary: summary,
@@ -401,23 +401,83 @@ public struct MistralTranslation: Sendable {
     // MARK: - Envelopes
 
     static func assistantLine(
-        blocks: [JSONValue], messageID: String, model: String, usage: AgentUsage, sessionID: String
+        blocks: [JSONValue],
+        messageID: String,
+        model: String,
+        usage: AgentUsage,
+        sessionID: String
     ) -> Data {
-        GrokTranslation.assistantLine(
-            blocks: blocks, messageID: messageID, model: model, usage: usage, sessionID: sessionID
-        )
+        line(.object([
+            "type": .string("assistant"),
+            "session_id": .string(sessionID),
+            "message": .object([
+                "id": .string(messageID),
+                "model": .string(model),
+                "role": .string("assistant"),
+                "content": .array(blocks),
+                "usage": encode(usage),
+            ]),
+        ]))
     }
 
     static func toolResultLine(
-        toolUseID: String, text: String, isError: Bool, refusalKind: String?, sessionID: String
+        toolUseID: String,
+        text: String,
+        isError: Bool,
+        refusalKind: String?,
+        sessionID: String
     ) -> Data {
-        GrokTranslation.toolResultLine(
-            toolUseID: toolUseID, text: text, isError: isError, refusalKind: refusalKind, sessionID: sessionID
-        )
+        var members: [String: JSONValue] = [
+            "type": .string("user"),
+            "session_id": .string(sessionID),
+            "message": .object([
+                "role": .string("user"),
+                "content": .array([.object([
+                    "type": .string("tool_result"),
+                    "tool_use_id": .string(toolUseID),
+                    "content": .string(text),
+                    "is_error": .bool(isError),
+                ])]),
+            ]),
+        ]
+        if let refusalKind {
+            members["tool_result_meta"] = .array([.object([
+                "id": .string(toolUseID),
+                "non_execution_kind": .string(refusalKind),
+            ])])
+        }
+        return line(.object(members))
+    }
+
+    static func resultLine(
+        subtype: String,
+        isError: Bool,
+        summary: String,
+        durationMS: Int,
+        usage: AgentUsage,
+        model: String,
+        sessionID: String
+    ) -> Data {
+        var result: [String: JSONValue] = [
+            "type": .string("result"),
+            "subtype": .string(subtype),
+            "is_error": .bool(isError),
+            "result": .string(summary),
+            "duration_ms": .integer(durationMS),
+            "num_turns": .integer(1),
+            "session_id": .string(sessionID),
+            "usage": encode(usage),
+        ]
+        if usage.contextTokens > 0 {
+            result["modelUsage"] = .object([
+                model: .object(["contextWindow": .integer(usage.contextTokens)]),
+            ])
+        }
+        return line(.object(result))
     }
 
     static func initLine(sessionID: String, context: Context) -> Data {
-        GrokTranslation.line(.object([
+        line(.object([
             "type": .string("system"),
             "subtype": .string("init"),
             "session_id": .string(sessionID),
@@ -429,10 +489,24 @@ public struct MistralTranslation: Sendable {
     }
 
     static func errorLine(message: String) -> Data {
-        GrokTranslation.line(.object([
+        line(.object([
             "type": .string("error"),
             "subtype": .string("mistral"),
             "stderr": .string(message),
         ]))
+    }
+
+    static func encode(_ usage: AgentUsage) -> JSONValue {
+        .object([
+            "input_tokens": .integer(usage.inputTokens),
+            "output_tokens": .integer(usage.outputTokens),
+            "cache_read_input_tokens": .integer(usage.cacheReadTokens),
+            "cache_creation_input_tokens": .integer(usage.cacheCreationTokens),
+            "output_tokens_details": .object(["thinking_tokens": .integer(usage.thinkingTokens)]),
+        ])
+    }
+
+    static func line(_ json: JSONValue) -> Data {
+        Data(json.compactJSON.utf8)
     }
 }
