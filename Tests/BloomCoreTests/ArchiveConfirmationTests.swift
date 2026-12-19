@@ -43,6 +43,57 @@ struct ArchiveConfirmationTests {
         #expect(!request.message.contains(own))
     }
 
+    @Test("the reason an agent gave is shown before what the archive does")
+    func reason() {
+        var request = ArchiveRequest(workspace: makeWorkspace(), report: WorkspaceSafetyReport())
+        #expect(!request.message.contains("Reason given"))
+
+        request.requester = .ownAgent
+        request.reason = "The pull request is merged"
+        #expect(request.message == """
+        \u{201C}Fix the login redirect\u{201D}
+
+        The agent working in this workspace asked to archive it when its turn ended.
+
+        Reason given by the agent that asked: The pull request is merged.
+
+        Archiving will delete the worktree and keep the branch. The workspace will move to Archived.
+        """)
+    }
+
+    @Test("a question asked again still says why, though it no longer says who asked")
+    func reasonWithoutRequester() {
+        var request = ArchiveRequest(
+            workspace: makeWorkspace(), report: WorkspaceSafetyReport(hasUncommittedChanges: true)
+        )
+        request.reason = "The owner asked for it."
+
+        #expect(request.message.contains("Reason given by the agent that asked: The owner asked for it.\n\n"))
+        #expect(request.message.contains("This would lose:"))
+    }
+
+    @Test("the parts the sheet draws are the parts the message is made of")
+    func partsMatchTheMessage() {
+        var request = ArchiveRequest(
+            workspace: makeWorkspace(),
+            report: WorkspaceSafetyReport(modifiedIgnoredFiles: [".env"], detachedCommits: 2),
+            problem: "Git did not answer."
+        )
+        #expect(request.requesterSentence == nil)
+        #expect(request.warnings == ["Git did not answer."])
+
+        request.requester = .ownAgent
+        request.isChecking = true
+        #expect(request.warnings.count == 2)
+        #expect(request.warnings.last == "Git did not answer.")
+
+        let parts = [request.requesterSentence, request.outcome].compactMap(\.self)
+            + request.losses + request.notes + request.warnings
+        for part in parts {
+            #expect(request.message.contains(part))
+        }
+    }
+
     @Test("an unfinished check warns about unknown losses and allows archiving")
     func unfinishedCheck() {
         var request = ArchiveRequest(workspace: makeWorkspace(), report: WorkspaceSafetyReport())
@@ -88,9 +139,9 @@ struct ArchiveConfirmationTests {
 
         #expect(request.confirmLabel == "Archive")
         #expect(request.losses.isEmpty)
-        #expect(request.message.contains("The folder at \(workspace.path) and the branch are kept."))
-        #expect(request.message.contains("The archive script is skipped."))
-        #expect(!request.message.contains("is deleted"))
+        #expect(request.message.contains("Archiving will keep the folder at \(workspace.path) and the branch"))
+        #expect(request.message.contains("skip the archive script."))
+        #expect(!request.message.contains("delete"))
     }
 
     @Test("nothing at stake and a merged pull request reads as routine")
@@ -107,7 +158,7 @@ struct ArchiveConfirmationTests {
         #expect(request.message == """
         \u{201C}Fix the login redirect\u{201D}
 
-        The worktree is deleted and the branch is kept. The workspace moves to Archived. Its pull \
+        Archiving will delete the worktree and keep the branch. The workspace will move to Archived. Its pull \
         request is merged, so the branch\u{2019}s work is already on the default branch.
         """)
     }
@@ -129,7 +180,7 @@ struct ArchiveConfirmationTests {
         #expect(request.message == """
         \u{201C}Fix the login redirect\u{201D}
 
-        The worktree is deleted and the branch is kept. The workspace moves to Archived. Its pull \
+        Archiving will delete the worktree and keep the branch. The workspace will move to Archived. Its pull \
         request is merged, so the branch\u{2019}s work is already on the default branch.
 
         Also in the worktree, ignored by git and so in no commit by design:
@@ -154,7 +205,7 @@ struct ArchiveConfirmationTests {
         #expect(request.message == """
         \u{201C}Fix the login redirect\u{201D}
 
-        The worktree is deleted and the branch is kept. The workspace moves to Archived.
+        Archiving will delete the worktree and keep the branch. The workspace will move to Archived.
 
         This would lose:
         \u{2022} uncommitted changes to tracked files
@@ -174,7 +225,7 @@ struct ArchiveConfirmationTests {
         #expect(request.message == """
         \u{201C}Fix the login redirect\u{201D}
 
-        The worktree is deleted and the branch is kept. The workspace moves to Archived.
+        Archiving will delete the worktree and keep the branch. The workspace will move to Archived.
 
         This would lose:
         \u{2022} 1 commit made on a detached HEAD, held by no branch
@@ -201,7 +252,7 @@ struct ArchiveConfirmationTests {
         #expect(request.message == """
         \u{201C}Fix the login redirect\u{201D}
 
-        The worktree is deleted and the branch is kept. The workspace moves to Archived.
+        Archiving will delete the worktree and keep the branch. The workspace will move to Archived.
 
         Bloom could not check this workspace for unsaved work. The worktree for \
         \u{201C}Fix the login redirect\u{201D} is no longer on disk.
@@ -242,14 +293,14 @@ struct ArchiveConfirmationTests {
     @Test("the branch's fate is stated either way")
     func theBranchIsAlwaysAccountedFor() {
         let kept = ArchiveRequest(workspace: makeWorkspace(), report: WorkspaceSafetyReport())
-        #expect(kept.message.contains("the branch is kept."))
+        #expect(kept.message.contains("keep the branch."))
 
         let deleted = ArchiveRequest(
             workspace: makeWorkspace(),
             report: WorkspaceSafetyReport(),
             hazards: ArchiveHazards(isDeletingBranch: true)
         )
-        #expect(deleted.message.contains("the branch is deleted too."))
+        #expect(deleted.message.contains("delete the worktree and the branch."))
     }
 
     @Test("ignored files are still listed beside a real loss, under their own calmer heading")

@@ -121,36 +121,17 @@ struct RootView: View {
             // sentences ("Show me the technolgies-used-in-this-project"), and a title built from one
             // wraps to two lines of bold text that the eye reads as the warning. The name belongs in
             // the message, where a long one costs nothing.
-            .confirmationDialog(
-                "Archive this workspace?",
-                isPresented: $app.pendingArchive.isPresent(),
-                titleVisibility: .visible,
-                presenting: app.pendingArchive
-            ) { request in
-                // The request comes from `presenting:` and is handed straight to the model. Reading
-                // `app.pendingArchive` back inside the action is what made Archive do nothing at all:
-                // dismissing the dialog clears it before the action's task ever reaches the main
-                // actor. See `AppModel.confirmArchive`.
-                // The role follows the severity rather than the action, because the action is the
-                // same either way. A worktree carrying nothing but a `.env` and a folder of generated
-                // types gets a plain button: see `ArchiveRequest.Severity`.
-                Button(
-                    request.confirmLabel, role: request.isDestructive ? .destructive : nil
-                ) { confirmArchive(request) }
-                // No `.keyboardShortcut(.defaultAction)` on the cancel button, and that is not an
-                // oversight. It used to be there, to keep Return off the destructive answer, and it
-                // did that by REPLACING the cancel button's own key binding. A `.cancel` role button
-                // is what Escape is wired to, so moving Return onto it took Escape off it, and no
-                // destructive confirmation in the app could be waved away with the key every Mac user
-                // reaches for. Verified on this build: with the modifier gone Escape dismisses, and
-                // Return does nothing at all, because a confirmation dialog has no default button
-                // unless one is named. Both halves of the rule hold, and the safe answer keeps the
-                // key it is supposed to have.
-                Button(request.cancelLabel, role: .cancel, action: app.cancelPendingArchive)
-            } message: { request in
-                // Naming what disappears, rather than asking "are you sure?". Written by
-                // `ArchiveRequest` in the core, where it can be tested.
-                Text(request.message)
+            .sheet(item: $app.pendingArchive) { request in
+                // The sheet hands its own request back. Reading `app.pendingArchive` inside the
+                // action is what once made Archive do nothing at all, because the dismissal clears
+                // it first. See `AppModel.confirmArchive`.
+                ArchiveConfirmationSheet(
+                    request: request,
+                    repo: app.repo(for: request.workspace),
+                    onConfirm: confirmArchive,
+                    onCancel: app.cancelPendingArchive
+                )
+                .background(AlertRole())
             }
             // Asked when a project with remotes on both forges is added and no forge is declared.
             // Not now writes nothing: detection stays in charge, which picks GitHub, and asks again.
@@ -389,6 +370,8 @@ struct RootView: View {
     }
 
     private func confirmArchive(_ request: ArchiveRequest) {
+        // Closes the sheet now rather than after the archive's git work, which takes seconds.
+        app.cancelPendingArchive()
         Task { await app.confirmArchive(request) }
     }
 }

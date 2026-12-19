@@ -68,6 +68,7 @@ extension Snapshot {
         .inspectorTabs,
         .diffScope,
         .pendingDelete,
+        .archiveConfirmation,
         .runningGlyph,
         .statusColumn,
         .retries,
