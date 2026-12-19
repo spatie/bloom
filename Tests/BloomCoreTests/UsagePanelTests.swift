@@ -490,6 +490,16 @@ struct SVGPathTests {
         }
         #expect(ProviderMark.path(for: .cursor) == nil)
     }
+
+    @Test("Vibe's pixel mark spans the same eighty points as the other two")
+    func mistralMark() throws {
+        let mark = try #require(ProviderMark.path(for: .mistral))
+        #expect(mark.bounds.minX == 10 && mark.bounds.maxX == 90)
+        #expect(mark.bounds.minY >= 0 && mark.bounds.maxY <= 100)
+        #expect(abs(mark.bounds.midY - 50) < 0.001)
+        let claude = try #require(ProviderMark.path(for: .claudeCode))
+        #expect(abs(mark.bounds.width - claude.bounds.width) < 2)
+    }
 }
 
 // MARK: - Keep Awake
