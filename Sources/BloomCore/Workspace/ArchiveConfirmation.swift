@@ -177,32 +177,32 @@ public struct ArchiveRequest: Identifiable, Sendable {
             + "The archive script was skipped."
     }
 
-    public var message: String {
-        var text = "\u{201C}\(workspace.name)\u{201D}\n\n"
+    /// Who asked, or nil when the owner did. See `ArchiveRequester`.
+    public var requesterSentence: String? {
         switch requester {
-        case .ownAgent?:
-            text += "The agent working in this workspace asked to archive it when its turn ended.\n\n"
-        case .otherAgent?:
-            text += "An agent asked to archive this workspace.\n\n"
-        case nil:
-            break
+        case .ownAgent?: "The agent working in this workspace asked to archive it when its turn ended."
+        case .otherAgent?: "An agent asked to archive this workspace."
+        case nil: nil
         }
-        // Not tied to `requester`: a question asked again because the worktree changed under a
-        // confirmed archive carries the reason and no longer says who asked.
-        if let reason {
-            text += ArchiveReason.sentence(reason) + "\n\n"
-        }
+    }
+
+    /// What archiving will do to the folder, the branch and the row, whatever else is at stake.
+    ///
+    /// In the future tense: read in the present ("The worktree is deleted") beside an agent's
+    /// reason that already says what it removed, the owner took it for something already done.
+    public var outcome: String {
+        var text = ""
         if workspace.kind == .projectCheckout {
-            text += "This is the project\u{2019}s own checkout. Its folder, its branch and its "
-            text += "files are left exactly as they are, and the archive script is skipped."
+            text += "This is the project\u{2019}s own checkout. Archiving will leave its folder, its "
+            text += "branch and its files exactly as they are, and skip the archive script."
         } else if let path = report.preservedFolderPath {
             text += "Git no longer recognizes this folder as a worktree. "
-            text += "The folder at \(path) and the branch are kept. The archive script is skipped."
+            text += "Archiving will keep the folder at \(path) and the branch, and skip the archive script."
         } else {
-            text += "The worktree is deleted and the branch is "
-            text += hazards.isDeletingBranch ? "deleted too." : "kept."
+            text += "Archiving will delete the worktree and "
+            text += hazards.isDeletingBranch ? "the branch." : "keep the branch."
         }
-        text += " The workspace moves to Archived."
+        text += " The workspace will move to Archived."
 
         // Only where the stakes are already low. A merged pull request means the branch's code is
         // on the default branch, which is worth saying next to a list of ignored files and is not
@@ -212,26 +212,35 @@ public struct ArchiveRequest: Identifiable, Sendable {
             text += " Its pull request is merged, so the branch\u{2019}s work is already on the "
             text += "default branch."
         }
-
-        let losses = losses
-        if !losses.isEmpty {
-            text += "\n\nThis would lose:\n"
-            text += losses.map { "\u{2022} \($0)" }.joined(separator: "\n")
-        }
-
-        let notes = notes
-        if !notes.isEmpty {
-            text += "\n\nAlso in the worktree, ignored by git and so in no commit by design:\n"
-            text += notes.map { "\u{2022} \($0)" }.joined(separator: "\n")
-        }
-
-        if isChecking {
-            text += "\n\nThe check is still running. Archiving now may lose unsaved files and unpushed commits."
-        }
-
-        if let problem {
-            text += "\n\n\(problem)"
-        }
         return text
+    }
+
+    /// What is still unknown: a check that has not finished, then one that could not be made.
+    public var warnings: [String] {
+        let unfinished = isChecking
+            ? "The check is still running. Archiving now may lose unsaved files and unpushed commits."
+            : nil
+        return [unfinished, problem].compactMap(\.self)
+    }
+
+    public static let lossesHeading = "This would lose:"
+    public static let notesHeading = "Also in the worktree, ignored by git and so in no commit by design:"
+
+    /// The whole question as one text, for the popover. The window's sheet draws the same parts
+    /// separately. See `ArchiveConfirmationSheet`.
+    public var message: String {
+        var paragraphs = ["\u{201C}\(workspace.name)\u{201D}"]
+        if let requesterSentence { paragraphs.append(requesterSentence) }
+        // Not tied to `requester`: a question asked again because the worktree changed under a
+        // confirmed archive carries the reason and no longer says who asked.
+        if let reason { paragraphs.append(ArchiveReason.sentence(reason)) }
+        paragraphs.append(outcome)
+        if !losses.isEmpty { paragraphs.append(Self.list(losses, under: Self.lossesHeading)) }
+        if !notes.isEmpty { paragraphs.append(Self.list(notes, under: Self.notesHeading)) }
+        return (paragraphs + warnings).joined(separator: "\n\n")
+    }
+
+    private static func list(_ items: [String], under heading: String) -> String {
+        ([heading] + items.map { "\u{2022} \($0)" }).joined(separator: "\n")
     }
 }

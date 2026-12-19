@@ -937,6 +937,7 @@ enum Snapshot {
             ("permission", AnyView(PermissionSnapshotGallery().frame(width: 720, height: 1560)), CGSize(width: 720, height: 1560)),
             ("plan-approval", AnyView(PlanApprovalSnapshotGallery()), CGSize(width: 720, height: 1500)),
             ("tool-rows", AnyView(ToolRowSnapshotGallery().frame(width: 800, height: 1_020)), CGSize(width: 800, height: 1_020)),
+            ("archive-confirmation", AnyView(ArchiveConfirmationGallery()), Gallery.archiveConfirmation.size),
             // Offscreen rather than through a window: no `CheckRunRow` holds a representable, so
             // `ImageRenderer` draws the real column here.
             ("check-runs", AnyView(CheckRunSnapshotGallery()), CGSize(width: 420, height: 1000)),

@@ -414,12 +414,11 @@ extension AppModel {
     /// The user has seen exactly what would be destroyed and asked for it anyway.
     ///
     /// Takes the request as an argument, and that is the whole of the fix for an archive that did
-    /// nothing at all. This used to read `pendingArchive` back out of the model, and by the time
-    /// it ran there was nothing there to read: the confirmation's own dismissal writes `false`
-    /// into the `isPresented` binding, `Binding.isPresent()` turns that into `pendingArchive =
-    /// nil`, and the button's action is a `Task` that reaches the main actor about 270ms later,
-    /// after the dismissal. The guard then failed and the method returned, silently, every single
-    /// time. Pressing "Archive and lose that work" genuinely did nothing.
+    /// nothing at all. Every confirmation clears `pendingArchive` as it closes, and the window's
+    /// sheet does so before this method's `Task` reaches the main actor. When this read
+    /// `pendingArchive` back out of the model there was nothing left to read, the guard failed
+    /// and the method returned, silently, every single time. Pressing "Archive and lose that
+    /// work" genuinely did nothing.
     ///
     /// So nothing here may depend on state a dismissal can clear. The value the dialog was built
     /// from is the value it acts on.
