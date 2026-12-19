@@ -297,6 +297,12 @@ rounded as "N% used, resets on …", and pauses Vibe Code at 100 unless pay-as-y
 `apiKey` is never read. Settings asks these on a short-lived session, deleted afterwards, only
 when the files say Vibe is signed in.
 
+The same `_account/read` answer feeds the usage panel and the menu bar, like Claude Code's and
+Codex's: `MistralQuotaSource` asks it on each poll (once a minute, only when the files say Vibe is
+signed in), drops `apiKey`, and `MistralQuotaAdapter` turns `budget` into one window, `monthly`,
+starred by default, with the plan title beside the name. The menu bar mark is Vibe's own pixel M,
+traced from the `icon.json` Vibe ships and drawn on the same 100 point square as the other marks.
+
 Login command: `vibe-acp --setup` (equivalently `vibe --setup`). Sign out: `vibe logout`.
 
 ## Unknown
