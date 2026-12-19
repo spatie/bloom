@@ -81,6 +81,23 @@ public struct MistralTranslation: Sendable {
 
     private static let fileTools: Set<String> = ["Read", "Write", "Edit"]
 
+    private static let snakeCaseKeys = [
+        ("filePath", "file_path"), ("oldString", "old_string"), ("newString", "new_string"),
+        ("replaceAll", "replace_all"), ("maxMatches", "max_matches"),
+    ]
+
+    /// Vibe's tool content mixes text with `diff` blocks, which Grok's flattening renders as the
+    /// diff's path. The diff is already in the input, so only the text is kept as the result.
+    static func textContent(_ call: GrokToolCall) -> GrokToolCall {
+        guard let items = call.json["content"]?.arrayValue else { return call }
+        let text = items.compactMap { $0["content"]?["text"]?.stringValue ?? $0["text"]?.stringValue }
+            .joined(separator: "\n")
+        return GrokToolCall(
+            id: call.id, title: call.title, kind: call.kind, status: call.status, toolName: call.toolName,
+            rawInput: call.rawInput, rawOutput: call.rawOutput, contentText: text, path: call.path, json: call.json
+        )
+    }
+
     /// Vibe names an MCP tool `<server>_<tool>`, and Bloom's own bridge is recognised everywhere
     /// by Claude Code's `mcp__<server>__<tool>`. Only the bridge is renamed: another server's name
     /// cannot be split reliably, because a server name may itself hold an underscore.
@@ -90,13 +107,23 @@ public struct MistralTranslation: Sendable {
         return "mcp__\(BridgeRegistration.serverName)__\(name.dropFirst(prefix.count))"
     }
 
-    /// Vibe's inputs already use Claude Code's keys for files and commands. What is lifted here is
-    /// the rest: a file known only from `locations`, and a subagent's task, which Bloom's Task
-    /// presenter reads as `prompt`. Only a file tool gets `file_path`, because Vibe also puts a
-    /// search's directory and a fetch's address in `locations`.
+    /// Vibe's input in the keys Bloom's presenters read, which are Claude Code's.
+    ///
+    /// **The wire is camelCase.** Vibe's effect models are snake_case in its source and are dumped
+    /// by alias, so an edit arrives as `{"filePath", "oldString", "newString", "replaceAll"}`
+    /// (measured against 3.2.7); read off the source alone this looked like Claude Code's keys
+    /// already. `filePath` is the path as the model wrote it, often relative, so the absolute one
+    /// Vibe puts in `locations` wins for a file tool. Only a file tool gets `file_path`, because
+    /// Vibe also puts a search's directory and a fetch's address in `locations`. A subagent's task
+    /// is lifted onto `prompt`, which Bloom's Task presenter reads.
     public static func input(for call: GrokToolCall) -> JSONValue {
         var members = call.rawInput.objectValue ?? [:]
-        if members["file_path"] == nil, !call.path.isEmpty, fileTools.contains(toolName(for: call)) {
+        for (camel, snake) in snakeCaseKeys where members[snake] == nil {
+            if let value = members[camel] { members[snake] = value }
+        }
+        if fileTools.contains(toolName(for: call)), call.path.hasPrefix("/") {
+            members["file_path"] = .string(call.path)
+        } else if members["file_path"] == nil, !call.path.isEmpty, fileTools.contains(toolName(for: call)) {
             members["file_path"] = .string(call.path)
         }
         if members["prompt"] == nil, let task = members["task"] {
@@ -182,7 +209,8 @@ public struct MistralTranslation: Sendable {
             thought += chunk
             return [.streamDelta(.thinking(chunk))]
 
-        case .toolCall(let call):
+        case .toolCall(let incoming):
+            let call = Self.textContent(incoming)
             var events = flushOpenBlocks()
             tools[call.id] = merged(call, onto: tools[call.id])
             let stored = tools[call.id] ?? call
@@ -210,7 +238,8 @@ public struct MistralTranslation: Sendable {
             }
             return events
 
-        case .toolCallUpdate(let call):
+        case .toolCallUpdate(let incoming):
+            let call = Self.textContent(incoming)
             let stored = merged(call, onto: tools[call.id])
             tools[call.id] = stored
             guard stored.isFinished else { return [] }
@@ -274,9 +303,7 @@ public struct MistralTranslation: Sendable {
     /// whole of it is in `contentText` by the time the call finishes; `rawOutput` is the fallback
     /// for a tool that only reports a value.
     private func toolResult(for call: GrokToolCall) -> [AgentEvent] {
-        let text = call.contentText.isEmpty
-            ? (call.rawOutput.stringValue ?? call.rawOutput.prettyPrinted)
-            : call.contentText
+        let text = Self.resultText(for: call)
         let display = text == "null" ? "" : text
         let refused = call.status == "cancelled"
         return [.toolResult(AgentToolResult(
@@ -293,6 +320,21 @@ public struct MistralTranslation: Sendable {
             ),
             sessionID: sessionID
         ))]
+    }
+
+    /// What a finished call shows. A read shows the file it read (Vibe's own text is only "Read 1
+    /// line from notes.txt"); a shell call shows its streamed output, or, when it printed while
+    /// nothing was streaming, the `stdout` and `stderr` of its `rawOutput` rather than that object
+    /// as JSON. Anything else shows Vibe's text, then the raw output.
+    static func resultText(for call: GrokToolCall) -> String {
+        let output = call.rawOutput
+        if toolName(for: call) == "Read", let content = output["content"]?.stringValue { return content }
+        if !call.contentText.isEmpty { return call.contentText }
+        if output["stdout"] != nil || output["stderr"] != nil {
+            let streams = [output["stdout"]?.stringValue ?? "", output["stderr"]?.stringValue ?? ""]
+            return streams.filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        return output.stringValue ?? output.prettyPrinted
     }
 
     /// Vibe sends every progress update as a delta. Its own comment on the wire is "The client

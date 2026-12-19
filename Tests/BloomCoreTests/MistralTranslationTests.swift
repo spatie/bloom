@@ -127,6 +127,54 @@ struct MistralTranslationTests {
         #expect(ask.toolUseID == "call_1")
     }
 
+    /// Frames copied from a live `vibe-acp` 3.2.7 session on 2026-12-19, ids shortened.
+    private func live(_ json: String) -> GrokSessionUpdate {
+        GrokSessionUpdate.decode(params: JSONValue.parse(Data(json.utf8))!)!
+    }
+
+    @Test("a live edit's camelCase input lands on Claude Code's keys, with the absolute path")
+    func liveEdit() {
+        var translation = MistralTranslation()
+        let start = translation.translate(.update(live(#"""
+        {"sessionId":"s","update":{"toolCallId":"e1","title":"Editing notes.txt","kind":"edit","status":"in_progress","content":[{"path":"notes.txt","oldText":"hello from notes","newText":"hello from bloom","type":"diff"}],"locations":[{"path":"/tmp/w/notes.txt"}],"rawInput":{"filePath":"notes.txt","oldString":"hello from notes","newString":"hello from bloom","replaceAll":false},"_meta":{"tool_name":"edit","effect_kind":"file_edit"},"sessionUpdate":"tool_call"}}
+        """#)))
+        let use = toolUses(start).first
+        #expect(use?.name == "Edit")
+        #expect(use?.input["file_path"]?.stringValue == "/tmp/w/notes.txt")
+        #expect(use?.input["old_string"]?.stringValue == "hello from notes")
+        #expect(use?.input["new_string"]?.stringValue == "hello from bloom")
+        let done = translation.translate(.update(live(#"""
+        {"sessionId":"s","update":{"toolCallId":"e1","kind":"edit","status":"completed","content":[{"path":"/tmp/w/notes.txt","oldText":"hello from notes","newText":"hello from bloom","type":"diff"},{"content":{"text":"Edited notes.txt","type":"text"},"type":"content"}],"locations":[{"path":"/tmp/w/notes.txt"}],"rawOutput":{"file":"/tmp/w/notes.txt"},"_meta":{"tool_name":"edit","effect_kind":"file_edit"},"sessionUpdate":"tool_call_update"}}
+        """#)))
+        #expect(toolResults(done).first?.text == "Edited notes.txt")
+    }
+
+    @Test("a live read shows the file, and a silent shell call shows its streams, not JSON")
+    func liveResults() {
+        var translation = MistralTranslation()
+        _ = translation.translate(.update(live(#"""
+        {"sessionId":"s","update":{"toolCallId":"r1","title":"Reading notes.txt","kind":"read","status":"in_progress","locations":[{"path":"/tmp/w/notes.txt","_meta":{"type":"file"}}],"rawInput":{"filePath":"notes.txt","offset":null,"limit":2000},"_meta":{"tool_name":"read_file","effect_kind":"file_read"},"sessionUpdate":"tool_call"}}
+        """#)))
+        let read = translation.translate(.update(live(#"""
+        {"sessionId":"s","update":{"toolCallId":"r1","kind":"read","status":"completed","content":[{"content":{"text":"Read 1 line from notes.txt","type":"text"},"type":"content"}],"rawOutput":{"filePath":"/tmp/w/notes.txt","content":"hello from notes\n","numLines":1},"_meta":{"tool_name":"read_file","effect_kind":"file_read"},"sessionUpdate":"tool_call_update"}}
+        """#)))
+        #expect(toolResults(read).first?.text == "hello from notes\n")
+        _ = translation.translate(.update(live(#"""
+        {"sessionId":"s","update":{"toolCallId":"b1","title":"bash: touch a","kind":"execute","status":"in_progress","rawInput":{"command":"touch a"},"_meta":{"tool_name":"bash","effect_kind":"shell"},"sessionUpdate":"tool_call"}}
+        """#)))
+        let shell = translation.translate(.update(live(#"""
+        {"sessionId":"s","update":{"toolCallId":"b1","kind":"execute","status":"completed","rawOutput":{"stdout":"","stderr":"warned\n","output":"","truncated":false},"_meta":{"tool_name":"bash","effect_kind":"shell"},"sessionUpdate":"tool_call_update"}}
+        """#)))
+        #expect(toolResults(shell).first?.text == "warned\n")
+        let interrupted = translation.translate(.update(live(#"""
+        {"sessionId":"s","update":{"toolCallId":"b2","title":"bash: touch b","kind":"execute","status":"in_progress","rawInput":{"command":"touch b"},"_meta":{"tool_name":"bash","effect_kind":"shell"},"sessionUpdate":"tool_call"}}
+        """#))) + translation.translate(.update(live(#"""
+        {"sessionId":"s","update":{"toolCallId":"b2","kind":"execute","status":"failed","content":[{"content":{"text":"client interrupt","type":"text"},"type":"content"}],"rawOutput":"client interrupt","_meta":{"tool_name":"bash","effect_kind":"shell"},"sessionUpdate":"tool_call_update"}}
+        """#)))
+        #expect(toolResults(interrupted).first?.isError == true)
+        #expect(toolResults(interrupted).first?.text == "client interrupt")
+    }
+
     @Test("usage reaches the result: context from usage_update, output from the prompt reply")
     func usage() {
         var translation = MistralTranslation()
@@ -232,6 +280,26 @@ struct MistralAccountTests {
         let key = AgentCatalog.mistralDetails(auth: .init(), version: nil, apiKeyIsSet: true)
         #expect(key.first { $0.label == "Login method" }?.value == "API key (MISTRAL_API_KEY set)")
         #expect(AgentCatalog.decodeMistralMechanism(Data(#"{"version":1,"mechanism":"api_key"}"#.utf8)) == "api_key")
+    }
+
+    @Test("Vibe's account answers are read for display, and the API key never is")
+    func accountAnswers() throws {
+        let identity = JSONValue.parse(Data(#"{"id":"u","email":"ada@example.com","firstName":"Ada","lastName":"L","organization":{"id":"o","name":"ada"}}"#.utf8))
+        let account = JSONValue.parse(Data(#"{"status":"ready","plan":{"kind":"chat","name":"INDIVIDUAL","title":"Pro"},"apiKey":"sk-secret","budget":{"usagePercentage":12.6,"resetAt":"2026-12-23T00:00:00Z","paygEnabled":false}}"#.utf8))
+        let decoded = MistralAccount.decode(identity: identity, account: account)
+        #expect(decoded.email == "ada@example.com")
+        #expect(decoded.plan == "Pro")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        calendar.locale = Locale(identifier: "en_GB")
+        #expect(decoded.allowanceSentence(calendar: calendar) == "13% used, resets 23 Dec")
+        let details = AgentCatalog.mistralDetails(
+            auth: .init(mechanism: "oidc"), version: "3.2.7", apiKeyIsSet: false, account: decoded
+        )
+        #expect(details.first { $0.label == "Account" }?.value == "ada@example.com")
+        #expect(details.first { $0.label == "Plan" }?.value == "Pro")
+        #expect(!details.contains { $0.value.contains("sk-secret") })
+        #expect(!String(describing: decoded).contains("sk-secret"))
     }
 
     @Test("the owner's command registers the shim as a stdio server in Vibe's user config")

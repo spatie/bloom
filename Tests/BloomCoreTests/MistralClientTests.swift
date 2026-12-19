@@ -2,15 +2,17 @@ import Testing
 import Foundation
 @testable import BloomCore
 
-/// `session/new` as Vibe 3.2.7's source builds it: modes are the approval policies, the model list
-/// is the `model` config option with each model's thinking levels in `_meta`.
+/// `session/new` as a live Vibe 3.2.7 answered it, trimmed: modes are the approval policies with
+/// `accept-edits` the default, the model list is the `model` config option with each model's
+/// thinking levels in `_meta`.
 func mistralSessionResult(id: String? = "sess-1", currentModel: String = "mistral-large-4-0") -> JSONValue {
     var members: [String: JSONValue] = [
         "modes": .object([
-            "currentModeId": .string("ask"),
+            "currentModeId": .string("accept-edits"),
             "availableModes": .array([
                 .object(["id": .string("ask"), "name": .string("Ask")]),
                 .object(["id": .string("accept-edits"), "name": .string("Accept Edits")]),
+                .object(["id": .string("smart-approve"), "name": .string("Smart Approve")]),
                 .object(["id": .string("auto-approve"), "name": .string("Auto Approve")]),
             ]),
         ]),
@@ -81,8 +83,8 @@ struct MistralClientTests {
         #expect(session.id == "sess-1")
         #expect(session.currentModelID == "mistral-large-4-0")
         #expect(session.currentThinking == "high")
-        #expect(session.currentModeID == "ask")
-        #expect(session.modeIDs == ["ask", "accept-edits", "auto-approve"])
+        #expect(session.currentModeID == "accept-edits")
+        #expect(session.modeIDs == ["ask", "accept-edits", "smart-approve", "auto-approve"])
         #expect(session.models.map(\.id) == ["mistral-large-4-0", "devstral-small"])
         let large = try #require(session.models.first)
         #expect(large.isDefault)
