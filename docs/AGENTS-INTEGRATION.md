@@ -85,14 +85,15 @@ Read 2026-12-19 against 3.2.7; see `docs/MISTRAL.md` for where each fact comes f
 executable is `vibe-acp`, not `vibe`, because it answers `--version` and `--setup` as well as
 speaking ACP.
 
-Account facts are thinner than for the others. The browser sign-in's tokens are in
-`~/.vibe/oidc_tokens.sealed.json`, encrypted with a key held in the keychain, so the account's
-email is not readable without the keychain and Bloom does not open it. What Bloom reads:
-`~/.vibe/auth_mechanism.json` (`mechanism` is `oidc` or `api_key`, neither secret), whether the
-sealed tokens file exists, and whether `~/.vibe/.env` assigns `MISTRAL_API_KEY` (a yes or no;
-the value is never kept). A `MISTRAL_API_KEY` in the environment means API key auth and takes
-precedence in what is displayed. The account row says "unknown". An API key the wizard stored in
-the keychain with no `auth_mechanism.json` beside it reads as signed out; that is a known gap.
+No file says who is signed in: after a browser sign-in the tokens are in the keychain, which
+Bloom does not open. Whether Vibe is signed in at all comes from files: `~/.vibe/auth_mechanism.json`
+(`mechanism` is `oidc` or `api_key`, neither secret), whether sealed tokens exist, and whether
+`~/.vibe/.env` assigns `MISTRAL_API_KEY` (a yes or no; the value is never kept). A
+`MISTRAL_API_KEY` in the environment means API key auth and takes precedence in what is displayed.
+When signed in, Settings asks Vibe itself on a short-lived ACP session: `_identity/read` gives the
+email and organisation, `_account/read` the plan and the monthly allowance used. `_account/read`
+also has an `apiKey` field, which is never read. An API key the wizard stored in the keychain with
+no `auth_mechanism.json` beside it reads as signed out; that is a known gap.
 
 Config file: `~/.vibe/config.toml`. Login command: `vibe-acp --setup`. Profiles set `VIBE_HOME`
 and remove `MISTRAL_API_KEY`.
