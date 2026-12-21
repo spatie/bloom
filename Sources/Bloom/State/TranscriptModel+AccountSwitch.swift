@@ -42,6 +42,18 @@ extension TranscriptModel {
         }
         isSwitchingAccount = true
         defer { isSwitchingAccount = false }
+        let homes: ThreadHomes
+        do {
+            homes = try await threadHomes(to: candidate.profile, in: store)
+            // Before the old process and its background commands are stopped, so that a thread
+            // the other login holds another version of refuses the switch with nothing lost.
+            try await Task.detached(priority: .userInitiated) {
+                try ClaudeThreadCopy.check(sessionID: threadID, from: homes.source, to: homes.target)
+            }.value
+        } catch {
+            refuseSwitch(to: candidate, because: error.readableMessage)
+            return false
+        }
         // Paused rather than called off, so a failed switch leaves the chat waiting as it was.
         let paused = limitResumeWatch.watching
         limitResumeWatch.cancel()
@@ -51,8 +63,16 @@ extension TranscriptModel {
             return false
         }
         do {
-            try await copyThread(threadID, to: candidate.profile, in: store)
-            try await store.bindAccount(candidate.profile?.id, to: session)
+            let changes = try await Task.detached(priority: .userInitiated) {
+                try ClaudeThreadCopy.copy(sessionID: threadID, from: homes.source, to: homes.target)
+            }.value
+            do {
+                try await store.bindAccount(candidate.profile?.id, to: session)
+            } catch {
+                // The chat stays on its old login, so the other one gets back the home it had.
+                await undo(changes)
+                throw error
+            }
         } catch {
             refuseSwitch(to: candidate, because: error.readableMessage, resuming: paused)
             return false
@@ -62,24 +82,37 @@ extension TranscriptModel {
         return true
     }
 
+    private struct ThreadHomes: Sendable {
+        let source: String
+        let target: String
+    }
+
     /// From the login the chat is bound to, as the store says, into `profile`'s home.
-    private func copyThread(_ threadID: String, to profile: AgentAccountProfile?, in store: Store) async throws {
+    private func threadHomes(to profile: AgentAccountProfile?, in store: Store) async throws -> ThreadHomes {
         let environment = Shell.environment()
         let current = try await store.accountForPreview(session: session)
-        let source = ClaudeThreadCopy.home(accountHome: current.map(store.agentAccountHome), environment: environment)
-        let target = ClaudeThreadCopy.home(accountHome: profile.map(store.agentAccountHome), environment: environment)
-        let outcome = try await Task.detached(priority: .userInitiated) {
-            try ClaudeThreadCopy.copy(sessionID: threadID, from: source, to: target)
-        }.value
-        if case .copiedKeepingBackup(let backup) = outcome {
-            Log.accounts.notice("kept the account's own copy of the thread at \(backup, privacy: .public)")
+        return ThreadHomes(
+            source: ClaudeThreadCopy.home(accountHome: current.map(store.agentAccountHome), environment: environment),
+            target: ClaudeThreadCopy.home(accountHome: profile.map(store.agentAccountHome), environment: environment)
+        )
+    }
+
+    private func undo(_ changes: ClaudeThreadCopy.Changes) async {
+        do {
+            try await Task.detached(priority: .userInitiated) { try changes.undo() }.value
+        } catch {
+            Log.accounts.error("could not take the copied thread back out: \(error.readableMessage, privacy: .public)")
         }
     }
 
     private func refuseSwitch(
         to candidate: AccountSwitchCandidate, because reason: String, resuming paused: LimitResume? = nil
     ) {
-        if let paused { continueAfterLimitResets(hitAt: paused.hitAt, notBefore: paused.notBefore) }
+        // A message sent meanwhile is delivered once the switch lets go, and it replaces the
+        // continuation as it does in `submit`.
+        if let paused, pendingDeliveries.isEmpty {
+            continueAfterLimitResets(hitAt: paused.hitAt, notBefore: paused.notBefore)
+        }
         showAccountSwitchAlert(reason, account: candidate.name)
     }
 }

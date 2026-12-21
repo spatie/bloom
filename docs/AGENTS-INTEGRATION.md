@@ -52,6 +52,16 @@ A chat whose turn failed signed out offers the same sheet under that turn, for t
 is bound to. It is not offered when the refused credential came from the environment, which the CLI
 prefers to any login. See `AuthenticationRefusal`.
 
+A chat whose turn stopped on its five hour or weekly limit offers the other signed in logins under
+that turn, spent ones greyed out. Picking one copies the thread into that login's config directory
+(`projects/<slug>/<id>.jsonl`, the folder beside it and `file-history/<id>`), binds the chat to it
+and sends the continuation prompt. A file that login already holds is written only when the source
+continues it byte for byte, or for a subagent's `meta.json` keeps every field of it, so another
+version of the thread refuses the switch; that is checked before the old process and its background
+commands are stopped, and again before the first write.
+Whatever the copy wrote is taken back if it fails or the binding does. See `AccountSwitch` and
+`ClaudeThreadCopy`.
+
 ## Codex
 
 `~/.codex/auth.json` keys: `auth_mode` (observed `chatgpt`), `OPENAI_API_KEY` (null here),

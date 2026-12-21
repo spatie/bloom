@@ -8,24 +8,30 @@ import Foundation
 /// thread resumes under the same id and the new turns are appended to the copy only. The source
 /// stays where it was, so moving back is the same copy the other way, and the older file is then
 /// a byte prefix of the newer one.
+///
+/// Nothing the target holds of another version of the thread is lost. A file is written only where
+/// the target has none or has a start of the source's, and any other file refuses the whole copy
+/// before the first write. This is a refusal and not a backup because a backup of the transcript
+/// alone, which is what this once kept, still overwrote the subagent transcripts and file
+/// snapshots beside it. The one exception is a subagent's `meta.json`, which the CLI rewrites
+/// whole, and there the source's must keep every field of the target's (`isRewrittenWhole`).
+/// What was written comes back as `Changes`, so a switch that fails after the copy, at binding the
+/// chat, can take it back out.
 public enum ClaudeThreadCopy {
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case noTranscript(sessionID: String, home: String)
+        /// The target holds a version of this file that the source does not continue.
+        case conflict(file: String)
 
         public var description: String {
             switch self {
             case .noTranscript(let sessionID, let home):
                 "Claude Code has no conversation \(sessionID) under \(home)"
+            case .conflict(let file):
+                "That account already holds another version of this conversation, which Bloom will not "
+                    + "overwrite: \(file)"
             }
         }
-    }
-
-    public enum Outcome: Equatable, Sendable {
-        case copied
-        /// Source and target resolve to the same directory, so there was nothing to copy.
-        case sameHome
-        /// The target held a version of the thread the source does not continue, kept here.
-        case copiedKeepingBackup(String)
     }
 
     /// The directory a Claude Code chat runs under: its profile's home, else the
@@ -35,37 +41,51 @@ public enum ClaudeThreadCopy {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude").path
     }
 
-    public static func copy(
-        sessionID: String, from source: String, to target: String, at now: Date = Date()
-    ) throws -> Outcome {
+    /// Empty when both homes resolve to one directory, or the target already had all of it.
+    public static func copy(sessionID: String, from source: String, to target: String) throws -> Changes {
+        let steps = try plan(sessionID: sessionID, from: source, to: target)
+        var changes = Changes()
+        do {
+            for step in steps {
+                try write(step, recordingIn: &changes)
+            }
+        } catch {
+            try? changes.undo()
+            throw error
+        }
+        return changes
+    }
+
+    /// Throws what `copy` would refuse with, writing nothing. For asking before the old process is
+    /// stopped: a file the target holds that the source does not continue will not start to as
+    /// the source grows, so a refusal found here would still be one after the stop.
+    public static func check(sessionID: String, from source: String, to target: String) throws {
+        _ = try plan(sessionID: sessionID, from: source, to: target)
+    }
+
+    /// Every file is judged before the first write, so a refusal leaves the target untouched.
+    private static func plan(sessionID: String, from source: String, to target: String) throws -> [Step] {
         let sourceHome = URL(fileURLWithPath: source)
         let targetHome = URL(fileURLWithPath: target)
         // A profile's home is often a link to a directory another login also uses. Paths, not URLs:
         // a URL to a real directory ends in a slash and one to a link does not, so they never match.
         guard sourceHome.resolvingSymlinksInPath().path != targetHome.resolvingSymlinksInPath().path else {
-            return .sameHome
+            return []
         }
         guard let transcript = try transcript(sessionID: sessionID, in: sourceHome) else {
             throw Failure.noTranscript(sessionID: sessionID, home: source)
         }
-        let projectName = transcript.deletingLastPathComponent().lastPathComponent
-        let targetProject = targetHome.appendingPathComponent("projects").appendingPathComponent(projectName)
-        try FileManager.default.createDirectory(
-            at: targetProject, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-        )
-
-        let outcome = try copyTranscript(transcript, into: targetProject, at: now)
+        let targetProject = targetHome.appendingPathComponent("projects")
+            .appendingPathComponent(transcript.deletingLastPathComponent().lastPathComponent)
         // Subagent transcripts and large tool results live beside the file, in a folder named
         // after the session; `/rewind` reads file snapshots from `file-history/<id>`.
-        try mergeTree(
-            transcript.deletingPathExtension(),
-            into: targetProject.appendingPathComponent(sessionID)
-        )
-        try mergeTree(
-            sourceHome.appendingPathComponent("file-history").appendingPathComponent(sessionID),
-            into: targetHome.appendingPathComponent("file-history").appendingPathComponent(sessionID)
-        )
-        return outcome
+        let files = [Pair(source: transcript, destination: targetProject.appendingPathComponent(transcript.lastPathComponent))]
+            + pairs(in: transcript.deletingPathExtension(), copiedTo: targetProject.appendingPathComponent(sessionID))
+            + pairs(
+                in: sourceHome.appendingPathComponent("file-history").appendingPathComponent(sessionID),
+                copiedTo: targetHome.appendingPathComponent("file-history").appendingPathComponent(sessionID)
+            )
+        return try files.compactMap { try step(for: $0) }
     }
 
     /// `--resume` finds a session by id whatever the working directory, so every project folder
@@ -82,38 +102,80 @@ public enum ClaudeThreadCopy {
         .max { modified($0) < modified($1) }
     }
 
-    private static func copyTranscript(_ transcript: URL, into project: URL, at now: Date) throws -> Outcome {
-        let destination = project.appendingPathComponent(transcript.lastPathComponent)
-        var outcome = Outcome.copied
-        if FileManager.default.fileExists(atPath: destination.path),
-           try !isPrefix(destination, of: transcript) {
-            let backup = project.appendingPathComponent(
-                "\(transcript.lastPathComponent).before-switch-\(Int(now.timeIntervalSince1970))"
-            )
-            try FileManager.default.moveItem(at: destination, to: backup)
-            outcome = .copiedKeepingBackup(backup.path)
-        }
-        try replace(destination, withCopyOf: transcript)
-        // The CLI was told to exit just before this; a line it wrote while the copy ran would
-        // otherwise be lost to the new account.
-        if try size(of: transcript) != size(of: destination) {
-            try replace(destination, withCopyOf: transcript)
-        }
-        return outcome
+    private struct Pair {
+        let source: URL
+        let destination: URL
     }
 
-    /// Copies every file of `source` over `destination`, keeping files only the destination has.
-    private static func mergeTree(_ source: URL, into destination: URL) throws {
-        guard let files = FileManager.default.enumerator(atPath: source.path) else { return }
-        for case let relative as String in files {
-            guard files.fileAttributes?[.type] as? FileAttributeType == .typeRegular else { continue }
-            let file = source.appendingPathComponent(relative)
-            let copy = destination.appendingPathComponent(relative)
-            try FileManager.default.createDirectory(
-                at: copy.deletingLastPathComponent(), withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700]
-            )
-            try replace(copy, withCopyOf: file)
+    private enum Step {
+        case create(Pair)
+        case extend(Pair, originalSize: Int)
+        case rewrite(Pair, original: Data)
+    }
+
+    /// The CLI writes a subagent's `meta.json` when the subagent starts and replaces it, with
+    /// `"finished":true` added inside the braces, when it ends: under `~/.claude/projects`, a
+    /// subagent that never ended keeps one without it. So a copy left behind while a subagent ran
+    /// is never a start of the finished one, and refusing it would refuse the ordinary move back.
+    ///
+    /// The source's is taken only when it keeps every field of the target's with the same value,
+    /// which is all that finishing does (`keepsEveryField`). Any other difference is refused.
+    static func isRewrittenWhole(_ file: URL) -> Bool {
+        let name = file.lastPathComponent
+        return file.deletingLastPathComponent().lastPathComponent == "subagents"
+            && name.hasPrefix("agent-") && name.hasSuffix(".meta.json")
+    }
+
+    /// Whether `newer` holds every field of `older` with the same value. A file that is not a
+    /// JSON object answers no, so it is refused rather than overwritten.
+    static func keepsEveryField(of older: URL, in newer: URL) throws -> Bool {
+        guard let before = try JSONSerialization.object(in: older),
+              let after = try JSONSerialization.object(in: newer) else { return false }
+        return before.allSatisfy { key, value in (after[key] as? NSObject)?.isEqual(value) == true }
+    }
+
+    /// Every regular file under `source`, with where it lands under `destination`.
+    private static func pairs(in source: URL, copiedTo destination: URL) -> [Pair] {
+        guard let files = FileManager.default.enumerator(atPath: source.path) else { return [] }
+        var pairs: [Pair] = []
+        for case let relative as String in files
+        where files.fileAttributes?[.type] as? FileAttributeType == .typeRegular {
+            pairs.append(Pair(
+                source: source.appendingPathComponent(relative),
+                destination: destination.appendingPathComponent(relative)
+            ))
+        }
+        return pairs
+    }
+
+    /// Nil when the target already has the file as it is, which is also what a file shared through
+    /// a linked folder looks like.
+    private static func step(for pair: Pair) throws -> Step? {
+        guard FileManager.default.fileExists(atPath: pair.destination.path) else { return .create(pair) }
+        guard try isPrefix(pair.destination, of: pair.source) else {
+            guard isRewrittenWhole(pair.destination),
+                  try keepsEveryField(of: pair.destination, in: pair.source) else {
+                throw Failure.conflict(file: pair.destination.path)
+            }
+            return .rewrite(pair, original: try Data(contentsOf: pair.destination))
+        }
+        let originalSize = try size(of: pair.destination)
+        guard try originalSize < size(of: pair.source) else { return nil }
+        return .extend(pair, originalSize: originalSize)
+    }
+
+    private static func write(_ step: Step, recordingIn changes: inout Changes) throws {
+        switch step {
+        case .create(let pair):
+            try changes.makeFolder(pair.destination.deletingLastPathComponent())
+            try replace(pair.destination, withCopyOf: pair.source)
+            changes.writes.append(.created(pair.destination))
+        case .extend(let pair, let originalSize):
+            try replace(pair.destination, withCopyOf: pair.source)
+            changes.writes.append(.extended(pair.destination, originalSize: originalSize))
+        case .rewrite(let pair, let original):
+            try replace(pair.destination, withCopyOf: pair.source)
+            changes.writes.append(.rewritten(pair.destination, original: original))
         }
     }
 
@@ -121,8 +183,8 @@ public enum ClaudeThreadCopy {
     private static func replace(_ destination: URL, withCopyOf source: URL) throws {
         let staging = destination.deletingLastPathComponent()
             .appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString.lowercased())")
-        try FileManager.default.copyItem(at: source, to: staging)
         do {
+            try FileManager.default.copyItem(at: source, to: staging)
             if FileManager.default.fileExists(atPath: destination.path) {
                 _ = try FileManager.default.replaceItemAt(destination, withItemAt: staging)
             } else {
@@ -157,5 +219,13 @@ public enum ClaudeThreadCopy {
 
     private static func modified(_ file: URL) -> Date {
         (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+}
+
+private extension JSONSerialization {
+    /// Nil for a file that is not a JSON object, rather than an error about its syntax.
+    static func object(in file: URL) throws -> [String: Any]? {
+        let data = try Data(contentsOf: file)
+        return (try? jsonObject(with: data)) as? [String: Any]
     }
 }

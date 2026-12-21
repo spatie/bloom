@@ -64,7 +64,8 @@ enum Log {
     static let runScripts = Logger(subsystem: subsystem, category: "runScripts")
 
     /// The login a chat runs under: a binding that could not be read, so its allowance reports
-    /// were dropped, and a thread copy that kept an account's own diverged version aside.
+    /// were dropped, and a thread copied to another login that could not be taken back out when
+    /// the switch failed.
     static let accounts = Logger(subsystem: subsystem, category: "accounts")
 
     /// The app's own bundle id, so an instance running against `BLOOM_DB_PATH` for a test can be
