@@ -137,7 +137,7 @@ final class TranscriptModel {
     /// Where this chat's agent runs: its worktree, or the directory retained by its Ask tab.
     /// New Ask conversations use the folder chosen in Settings, with Bloom's own folder as fallback.
     let cwd: String
-    private unowned let app: AppModel
+    unowned let app: AppModel
     /// Where this conversation's file paths point, and which workspace a file chip opens into.
     /// One value rather than the whole workspace, because those two fields are all a row has ever
     /// read off it. See `TranscriptHome`.
@@ -404,7 +404,8 @@ final class TranscriptModel {
     private var runner: (any SessionRunner)?
     /// The login this chat's turns run on, for routing what they report about allowances. `nil`
     /// until known: set when a runner is made, or looked up when a report or a resume needs it.
-    @ObservationIgnored private var quotaOwner: QuotaOwner?
+    /// Observed, so a footer whose advice depends on the login learns it.
+    private(set) var quotaOwner: QuotaOwner?
     @ObservationIgnored private var idleEvictionTask: Task<Void, Never>?
 
     func codexSubagentTranscript(for id: SubagentID) async -> SubagentTranscript? {
@@ -934,7 +935,7 @@ final class TranscriptModel {
         await app.recordQuotas(AgentQuotaAdapters.quotas(fromRateLimitEvent: raw), owner: owner)
     }
 
-    private func resolvedQuotaOwner() async -> QuotaOwner? {
+    func resolvedQuotaOwner() async -> QuotaOwner? {
         if let quotaOwner { return quotaOwner }
         guard let store else { return nil }
         // Not `try?`: it would flatten the `nil` that means the system login into a failure.
@@ -1151,6 +1152,10 @@ final class TranscriptModel {
     /// has to be told. A `@State` inside `PendingTurnRowView` would be torn down with the row and
     /// take the dialog with it silently, which is the one outcome the race must not have.
     var discarding: Delivery?
+
+    /// The sign-in sheet for this chat's account, while it is up. Here for `discarding`'s reason:
+    /// the footer that asks for it is a table cell, rebuilt whenever its content changes.
+    var signInRequest: AgentSignInSheet.Request?
 
     /// Asks before deleting, rather than deleting.
     ///
