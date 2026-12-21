@@ -116,6 +116,36 @@ struct ClaudeThreadCopyTests {
         #expect(try contents(of: target) == before)
     }
 
+    @Test(.tags(.destructive))
+    func refusesToExtendAFileSnapshot() throws {
+        let source = try home("source", fileBefore: "before and after")
+        let target = try home("target", fileBefore: "before")
+        #expect(throws: ClaudeThreadCopy.Failure.conflict(file: "\(target)/\(snapshot)")) {
+            try ClaudeThreadCopy.copy(sessionID: thread, from: source, to: target)
+        }
+        #expect(try read("\(target)/\(snapshot)") == "before")
+    }
+
+    @Test(.tags(.destructive))
+    func refusesPathsOutsideTheAccount() throws {
+        let source = try home("source")
+        let target = TestScratch.unique("target")
+        let outside = TestScratch.unique("outside")
+        let manager = FileManager.default
+        try manager.createDirectory(atPath: target, withIntermediateDirectories: true)
+        try manager.createDirectory(atPath: outside, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(atPath: "\(target)/file-history", withDestinationPath: outside)
+
+        #expect(throws: ClaudeThreadCopy.Failure.unsafePath) {
+            try ClaudeThreadCopy.copy(sessionID: thread, from: source, to: target)
+        }
+        #expect(throws: ClaudeThreadCopy.Failure.unsafePath) {
+            try ClaudeThreadCopy.check(sessionID: "../\(thread)", from: source, to: target)
+        }
+        #expect(!manager.fileExists(atPath: "\(target)/projects"))
+        #expect(try contents(of: outside).isEmpty)
+    }
+
     /// A meta that changed more than finishing changes it is another subagent's, and is refused,
     /// as is one that is not a JSON object.
     @Test(.tags(.destructive))

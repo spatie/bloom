@@ -20,11 +20,14 @@ import Foundation
 public enum ClaudeThreadCopy {
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case noTranscript(sessionID: String, home: String)
+        case unsafePath
         /// The target holds a version of this file that the source does not continue.
         case conflict(file: String)
 
         public var description: String {
             switch self {
+            case .unsafePath:
+                "Bloom could not verify that the conversation files belong to the selected accounts."
             case .noTranscript(let sessionID, let home):
                 "Claude Code has no conversation \(sessionID) under \(home)"
             case .conflict(let file):
@@ -65,6 +68,7 @@ public enum ClaudeThreadCopy {
 
     /// Every file is judged before the first write, so a refusal leaves the target untouched.
     private static func plan(sessionID: String, from source: String, to target: String) throws -> [Step] {
+        guard UUID(uuidString: sessionID) != nil else { throw Failure.unsafePath }
         let sourceHome = URL(fileURLWithPath: source)
         let targetHome = URL(fileURLWithPath: target)
         // A profile's home is often a link to a directory another login also uses. Paths, not URLs:
@@ -75,17 +79,37 @@ public enum ClaudeThreadCopy {
         guard let transcript = try transcript(sessionID: sessionID, in: sourceHome) else {
             throw Failure.noTranscript(sessionID: sessionID, home: source)
         }
+        try checkPath(transcript, under: sourceHome)
         let targetProject = targetHome.appendingPathComponent("projects")
             .appendingPathComponent(transcript.deletingLastPathComponent().lastPathComponent)
+        let history = sourceHome.appendingPathComponent("file-history").appendingPathComponent(sessionID)
+        try checkPath(history, under: sourceHome)
+        try checkPath(transcript.deletingPathExtension(), under: sourceHome)
         // Subagent transcripts and large tool results live beside the file, in a folder named
         // after the session; `/rewind` reads file snapshots from `file-history/<id>`.
         let files = [Pair(source: transcript, destination: targetProject.appendingPathComponent(transcript.lastPathComponent))]
             + pairs(in: transcript.deletingPathExtension(), copiedTo: targetProject.appendingPathComponent(sessionID))
             + pairs(
-                in: sourceHome.appendingPathComponent("file-history").appendingPathComponent(sessionID),
+                in: history,
                 copiedTo: targetHome.appendingPathComponent("file-history").appendingPathComponent(sessionID)
             )
-        return try files.compactMap { try step(for: $0) }
+        return try files.compactMap { pair in
+            try checkPath(pair.destination, under: targetHome)
+            return try step(for: pair)
+        }
+    }
+
+    /// The configured home itself may be a link. A link below it could redirect a copy into
+    /// another account, even when the final file does not exist yet.
+    private static func checkPath(_ file: URL, under home: URL) throws {
+        var cursor = file
+        while cursor.path != home.path {
+            guard cursor.path != "/",
+                  (try? FileManager.default.destinationOfSymbolicLink(atPath: cursor.path)) == nil else {
+                throw Failure.unsafePath
+            }
+            cursor = cursor.deletingLastPathComponent()
+        }
     }
 
     /// `--resume` finds a session by id whatever the working directory, so every project folder
@@ -102,12 +126,12 @@ public enum ClaudeThreadCopy {
         .max { modified($0) < modified($1) }
     }
 
-    private struct Pair {
+    private struct Pair: Equatable {
         let source: URL
         let destination: URL
     }
 
-    private enum Step {
+    private enum Step: Equatable {
         case create(Pair)
         case extend(Pair, originalSize: Int)
         case rewrite(Pair, original: Data)
@@ -148,8 +172,7 @@ public enum ClaudeThreadCopy {
         return pairs
     }
 
-    /// Nil when the target already has the file as it is, which is also what a file shared through
-    /// a linked folder looks like.
+    /// Nil when the target already has the file as it is.
     private static func step(for pair: Pair) throws -> Step? {
         guard FileManager.default.fileExists(atPath: pair.destination.path) else { return .create(pair) }
         guard try isPrefix(pair.destination, of: pair.source) else {
@@ -161,6 +184,12 @@ public enum ClaudeThreadCopy {
         }
         let originalSize = try size(of: pair.destination)
         guard try originalSize < size(of: pair.source) else { return nil }
+        // Only transcripts grow by appending. A shorter snapshot is a different revision,
+        // even when all its bytes happen to match the beginning of the longer one.
+        let parent = pair.source.deletingLastPathComponent()
+        guard pair.source.pathExtension == "jsonl",
+              parent.lastPathComponent == "subagents" || parent.deletingLastPathComponent().lastPathComponent == "projects"
+        else { throw Failure.conflict(file: pair.destination.path) }
         return .extend(pair, originalSize: originalSize)
     }
 
@@ -168,27 +197,30 @@ public enum ClaudeThreadCopy {
         switch step {
         case .create(let pair):
             try changes.makeFolder(pair.destination.deletingLastPathComponent())
-            try replace(pair.destination, withCopyOf: pair.source)
+            try install(pair, expecting: step)
             changes.writes.append(.created(pair.destination))
         case .extend(let pair, let originalSize):
-            try replace(pair.destination, withCopyOf: pair.source)
+            try install(pair, expecting: step)
             changes.writes.append(.extended(pair.destination, originalSize: originalSize))
         case .rewrite(let pair, let original):
-            try replace(pair.destination, withCopyOf: pair.source)
+            try install(pair, expecting: step)
             changes.writes.append(.rewritten(pair.destination, original: original))
         }
     }
 
     /// Through a temporary file in the same folder, so a reader never sees half a transcript.
-    private static func replace(_ destination: URL, withCopyOf source: URL) throws {
+    private static func install(_ pair: Pair, expecting planned: Step) throws {
+        let destination = pair.destination
         let staging = destination.deletingLastPathComponent()
             .appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString.lowercased())")
         do {
-            try FileManager.default.copyItem(at: source, to: staging)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                _ = try FileManager.default.replaceItemAt(destination, withItemAt: staging)
-            } else {
+            try FileManager.default.copyItem(at: pair.source, to: staging)
+            if case .create = planned {
                 try FileManager.default.moveItem(at: staging, to: destination)
+            } else {
+                // Another CLI can resume the target while Bloom is copying a long transcript.
+                guard try step(for: pair) == planned else { throw Failure.conflict(file: destination.path) }
+                _ = try FileManager.default.replaceItemAt(destination, withItemAt: staging)
             }
         } catch {
             try? FileManager.default.removeItem(at: staging)

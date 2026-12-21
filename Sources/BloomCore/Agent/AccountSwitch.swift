@@ -76,8 +76,8 @@ public struct AccountSwitchCandidate: Sendable, Hashable, Identifiable {
 /// to another one (see `ClaudeThreadCopy`). Codex keeps its threads behind its app server.
 public enum AccountSwitch {
     /// Said before the switch, because the provider's prompt cache belongs to the account.
-    public static let cacheNote = "The first message on another account reads the whole conversation "
-        + "again without the prompt cache, so it uses more of that account's allowance."
+    public static let cacheNote = "Bloom copies the chat and its file history to the selected account. "
+        + "The first message uses more of its allowance because Claude reads the whole chat again."
 
     /// What the menu says above the accounts: the cache note, and the backgrounded commands the
     /// switch stops, since they are in the old process's group and cannot follow the chat.
