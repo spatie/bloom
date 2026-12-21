@@ -233,7 +233,7 @@ struct ConfirmationSheet: View {
 /// the SwiftUI content inside it reaches it. Checked against the accessibility tree: the sheet
 /// now reports `AXSheet desc=alert`, the same as the system dialog it replaces, with the title,
 /// the message and both buttons under it.
-private struct AlertRole: NSViewRepresentable {
+struct AlertRole: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { Probe() }
 
     func updateNSView(_ view: NSView, context: Context) {}

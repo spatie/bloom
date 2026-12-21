@@ -354,6 +354,10 @@ enum Palette {
     /// percent of its value, hue untouched, to `#EC6D61`, which clears AA on all three.
     static let negative = dynamic(PaletteInk.negative)
 
+    /// The red twin of `cautionWash`, on the same rungs: a card naming work that is about to go.
+    static let lossWash = negative.opacity(0.07)
+    static let lossBorder = negative.opacity(0.4)
+
     /// The stop control, which is a quieter red than a failure is.
     ///
     /// `negative` is right for something that went wrong. The stop button is not a failure: it sits
