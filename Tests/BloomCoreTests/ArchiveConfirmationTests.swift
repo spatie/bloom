@@ -43,6 +43,35 @@ struct ArchiveConfirmationTests {
         #expect(!request.message.contains(own))
     }
 
+    @Test("the reason an agent gave is shown before what the archive does")
+    func reason() {
+        var request = ArchiveRequest(workspace: makeWorkspace(), report: WorkspaceSafetyReport())
+        #expect(!request.message.contains("Reason given"))
+
+        request.requester = .ownAgent
+        request.reason = "The pull request is merged"
+        #expect(request.message == """
+        \u{201C}Fix the login redirect\u{201D}
+
+        The agent working in this workspace asked to archive it when its turn ended.
+
+        Reason given by the agent that asked: The pull request is merged.
+
+        The worktree is deleted and the branch is kept. The workspace moves to Archived.
+        """)
+    }
+
+    @Test("a question asked again still says why, though it no longer says who asked")
+    func reasonWithoutRequester() {
+        var request = ArchiveRequest(
+            workspace: makeWorkspace(), report: WorkspaceSafetyReport(hasUncommittedChanges: true)
+        )
+        request.reason = "The owner asked for it."
+
+        #expect(request.message.contains("Reason given by the agent that asked: The owner asked for it.\n\n"))
+        #expect(request.message.contains("This would lose:"))
+    }
+
     @Test("an unfinished check warns about unknown losses and allows archiving")
     func unfinishedCheck() {
         var request = ArchiveRequest(workspace: makeWorkspace(), report: WorkspaceSafetyReport())

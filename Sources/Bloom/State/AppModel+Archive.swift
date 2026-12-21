@@ -645,15 +645,11 @@ extension AppModel {
             facts.keptFolder = report?.preservedFolderPath
             await record(.archived(facts), in: workspace.id)
             await offerUndo(of: workspace, repo: repo, report: report)
-            if let path = report?.preservedFolderPath {
-                notice = BloomNotice(
-                    message: ArchiveRequest.preservedFolderNotice(for: workspace, path: path),
-                    dismissal: .untilDismissed
-                )
-            } else if let stopped = BackgroundWork.archived(workspace.name, stopping: stoppedCommands) {
-                notice = BloomNotice(message: stopped)
-            } else if let reason {
-                notice = BloomNotice(message: ArchiveReason.notice(workspace: workspace.name, reason: reason))
+            if let archived = ArchiveNotice.notice(
+                for: workspace, keptFolder: report?.preservedFolderPath,
+                stopping: stoppedCommands, reason: reason
+            ) {
+                notice = archived
             }
             Log.archive.info("archived \(workspace.name, privacy: .public)")
             return .archived
