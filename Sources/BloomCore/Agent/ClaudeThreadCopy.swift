@@ -118,12 +118,12 @@ public enum ClaudeThreadCopy {
         let projects = home.appendingPathComponent("projects")
         guard FileManager.default.fileExists(atPath: projects.path) else { return nil }
         let name = "\(sessionID).jsonl"
-        return try FileManager.default.contentsOfDirectory(
-            at: projects, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
-        )
-        .map { $0.appendingPathComponent(name) }
-        .filter { FileManager.default.fileExists(atPath: $0.path) }
-        .max { modified($0) < modified($1) }
+        // Listing URLs resolves links in the home (including /var), hiding the path check's root.
+        return try FileManager.default.contentsOfDirectory(atPath: projects.path)
+            .filter { !$0.hasPrefix(".") }
+            .map { projects.appendingPathComponent($0).appendingPathComponent(name) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+            .max { modified($0) < modified($1) }
     }
 
     private struct Pair: Equatable {
